@@ -37,6 +37,13 @@ ingress:
       nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
       nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
       nginx.ingress.kubernetes.io/proxy-buffering: "off"
+      gethomepage.dev/enabled: "true"
+      gethomepage.dev/name: "Beszel"
+      gethomepage.dev/group: "Observability"
+      gethomepage.dev/icon: "beszel.svg"
+      gethomepage.dev/description: "Lightweight host monitoring"
+      gethomepage.dev/pod-selector: "app.kubernetes.io/name=beszel-system-beszel,app.kubernetes.io/component=main"
+      gethomepage.dev/weight: "40"
     hosts:
       - host: "beszel.internal.dtavana.dev"
         paths:

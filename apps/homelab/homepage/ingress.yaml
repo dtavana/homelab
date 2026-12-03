@@ -5,7 +5,6 @@ metadata:
   namespace: homepage-system
   labels:
     app.kubernetes.io/name: homepage
-    app.kubernetes.io/instance: public
 spec:
   ingressClassName: nginx
   rules:
@@ -16,6 +15,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: homepage-public
+                name: homepage
                 port:
                   name: http

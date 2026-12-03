@@ -17,6 +17,24 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt-production
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "Headlamp"
+    gethomepage.dev/group: "Platform & Data"
+    gethomepage.dev/icon: "headlamp.svg"
+    gethomepage.dev/description: "Kubernetes web dashboard"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=headlamp"
+    gethomepage.dev/weight: "10"
+    gethomepage.dev/widget.type: "prometheusmetric"
+    gethomepage.dev/widget.url: "http://kube-prometheus-stack-prometheus.monitoring-system.svc.cluster.local:9090"
+    gethomepage.dev/widget.metrics.0.label: "Nodes Ready"
+    gethomepage.dev/widget.metrics.0.query: 'count(kube_node_status_condition{condition="Ready",status="true"} == 1)'
+    gethomepage.dev/widget.metrics.0.format.type: "number"
+    gethomepage.dev/widget.metrics.1.label: "Pods Running"
+    gethomepage.dev/widget.metrics.1.query: 'count(kube_pod_status_phase{phase="Running"} == 1)'
+    gethomepage.dev/widget.metrics.1.format.type: "number"
+    gethomepage.dev/widget.metrics.2.label: "Unhealthy"
+    gethomepage.dev/widget.metrics.2.query: 'count(kube_pod_status_phase{phase!="Running",phase!="Succeeded"} == 1) or vector(0)'
+    gethomepage.dev/widget.metrics.2.format.type: "number"
   hosts:
     - host: "headlamp.internal.dtavana.dev"
       paths:

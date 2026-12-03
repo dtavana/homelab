@@ -5,7 +5,6 @@ metadata:
   namespace: homepage-system
   labels:
     app.kubernetes.io/name: homepage
-    app.kubernetes.io/instance: internal
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-production
 spec:
@@ -18,7 +17,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: homepage-internal
+                name: homepage
                 port:
                   name: http
     - host: homepage.dtavana.dev
@@ -28,7 +27,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: homepage-internal
+                name: homepage
                 port:
                   name: http
   tls:
