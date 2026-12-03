@@ -25,14 +25,22 @@ spec:
           annotations:
             summary: "SMART data unavailable on {{ $labels.instance }} {{ $labels.device }}"
             description: "smartctl cannot read this drive; verify smartmontools support and device access."
-        - alert: SmartctlReallocatedSectors
-          expr: smartctl_reallocated_sectors > 0
-          for: 1h
+        - alert: SmartctlReallocatedSectorsIncreasing
+          expr: smartctl_reallocated_sectors > max_over_time(smartctl_reallocated_sectors[7d] offset 24h)
+          for: 15m
           labels:
             severity: warning
           annotations:
-            summary: "Drive has reallocated sectors on {{ $labels.instance }} {{ $labels.device }}"
-            description: "SMART reports {{ $value }} reallocated sectors. Back up data and plan drive replacement."
+            summary: "Drive reallocated sectors increased on {{ $labels.instance }} {{ $labels.device }}"
+            description: "SMART reallocated sectors rose to {{ $value }} (above the 7-day baseline). Back up data and plan drive replacement."
+        - alert: SmartctlReallocatedSectorsHigh
+          expr: smartctl_reallocated_sectors >= 10
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Drive has high reallocated sector count on {{ $labels.instance }} {{ $labels.device }}"
+            description: "SMART reports {{ $value }} reallocated sectors. Replace the drive promptly."
         - alert: SmartctlPendingSectors
           expr: smartctl_pending_sectors > 0
           for: 15m
@@ -50,10 +58,18 @@ spec:
             summary: "Drive has uncorrectable sectors on {{ $labels.instance }} {{ $labels.device }}"
             description: "SMART reports uncorrectable sectors; treat the drive as unreliable."
         - alert: SmartctlTemperatureHigh
-          expr: smartctl_temperature_celsius > 60
+          expr: smartctl_temperature_celsius > 78
           for: 15m
           labels:
             severity: warning
           annotations:
             summary: "Drive temperature high on {{ $labels.instance }} {{ $labels.device }}"
             description: "SMART reports {{ $value }}°C; improve cooling and investigate sustained load."
+        - alert: SmartctlTemperatureCritical
+          expr: smartctl_temperature_celsius > 85
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Drive temperature critical on {{ $labels.instance }} {{ $labels.device }}"
+            description: "SMART reports {{ $value }}°C; check cooling immediately to prevent throttling or damage."

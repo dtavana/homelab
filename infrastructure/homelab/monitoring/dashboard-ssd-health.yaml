@@ -46,7 +46,7 @@ data:
           "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8},
           "datasource": {"type": "prometheus", "uid": "prometheus"},
           "targets": [{"expr": "smartctl_temperature_celsius > 0", "legendFormat": "{{instance}} {{device}}", "refId": "A"}],
-          "fieldConfig": {"defaults": {"unit": "celsius", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 50}, {"color": "red", "value": 60}]}}},
+          "fieldConfig": {"defaults": {"unit": "celsius", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 70}, {"color": "red", "value": 78}]}}},
           "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
         },
         {
