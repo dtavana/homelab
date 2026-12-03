@@ -16,24 +16,7 @@ dnsmasq:
     - address=/hass.dtavana.dev/192.168.0.30
     - address=/devpod.internal.dtavana.dev/192.168.0.35
 ingress:
-  enabled: true
-  ingressClassName: nginx-internal
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-production
-    nginx.ingress.kubernetes.io/app-root: /admin
-    gethomepage.dev/enabled: "true"
-    gethomepage.dev/name: "Pi-hole"
-    gethomepage.dev/group: "Network & Apps"
-    gethomepage.dev/icon: "pi-hole.svg"
-    gethomepage.dev/description: "DNS & ad blocking"
-    gethomepage.dev/pod-selector: "app.kubernetes.io/name=pihole"
-    gethomepage.dev/weight: "10"
-  hosts:
-    - pihole.internal.dtavana.dev
-  tls:
-    - secretName: pihole-tls
-      hosts:
-        - pihole.internal.dtavana.dev
+  enabled: false
 capabilities:
   add:
     - NET_ADMIN

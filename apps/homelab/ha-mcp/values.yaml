@@ -32,23 +32,3 @@ service:
     ports:
       http:
         port: 8086
-ingress:
-  main:
-    enabled: true
-    className: nginx-internal
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-production
-      nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-      nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-      nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    hosts:
-      - host: ha-mcp.internal.dtavana.dev
-        paths:
-          - path: /
-            service:
-              identifier: main
-              port: http
-    tls:
-      - hosts:
-          - ha-mcp.internal.dtavana.dev
-        secretName: ha-mcp-tls

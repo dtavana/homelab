@@ -79,15 +79,7 @@ rbac:
       roleRef:
         name: confirmed-operations
 ingress:
-  enabled: true
-  className: nginx-internal
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-production
-  host: kubernetes-mcp.internal.dtavana.dev
-  path: /
-  pathType: Prefix
-  tls:
-    secretName: kubernetes-mcp-server-tls
+  enabled: false
 resources:
   requests:
     cpu: 50m

@@ -4,7 +4,6 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/home-assistant
-  - ./ingress-internal.yaml
   - ./httproute.yaml
 configMapGenerator:
   - name: home-assistant-values

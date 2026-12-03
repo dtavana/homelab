@@ -24,29 +24,6 @@ service:
     ports:
       http:
         port: 6052
-ingress:
-  main:
-    className: nginx-internal
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-production
-      gethomepage.dev/enabled: "true"
-      gethomepage.dev/name: "ESPHome"
-      gethomepage.dev/group: "Smart Home"
-      gethomepage.dev/icon: "esphome.svg"
-      gethomepage.dev/description: "ESP device firmware builder"
-      gethomepage.dev/pod-selector: "app.kubernetes.io/name=hass-system-esphome"
-      gethomepage.dev/weight: "30"
-    hosts:
-      - host: esphome.internal.dtavana.dev
-        paths:
-          - path: /
-            service:
-              identifier: main
-              port: http
-    tls:
-      - hosts:
-          - esphome.internal.dtavana.dev
-        secretName: esphome-internal-tls
 persistence:
   config:
     enabled: true

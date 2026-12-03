@@ -20,19 +20,4 @@ defaultBackupStore:
   backupTarget: "s3://dtavana-longhorn-backups@us-east1/"
   backupTargetCredentialSecret: "longhorn-backup-secret"
 ingress:
-  enabled: true
-  ingressClassName: "nginx-internal"
-  host: "longhorn.internal.dtavana.dev"
-  path: /
-  pathType: Prefix
-  tls: true
-  tlsSecret: longhorn-tls
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-production
-    gethomepage.dev/enabled: "true"
-    gethomepage.dev/name: "Longhorn"
-    gethomepage.dev/group: "Platform & Data"
-    gethomepage.dev/icon: "longhorn.svg"
-    gethomepage.dev/description: "Distributed block storage"
-    gethomepage.dev/pod-selector: "app=longhorn-ui"
-    gethomepage.dev/weight: "20"
+  enabled: false

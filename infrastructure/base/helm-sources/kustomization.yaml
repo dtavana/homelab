@@ -5,7 +5,6 @@ resources:
   - headlamp-helmrepo.yaml
   - home-assistant-helmrepo.yaml
   - longhorn-helmrepo.yaml
-  - nginx-helmrepo.yaml
   - pihole-helmrepo.yaml
   - jetstack-helmrepo.yaml
   - mqtt-broker-helmrepo.yaml
