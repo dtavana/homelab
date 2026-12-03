@@ -63,6 +63,19 @@ configuration:
     - "10.10.10.11/32"
     - "10.10.10.12/32"
     - "10.10.10.13/32"
+  templateConfig: |
+    # Loads default set of integrations. Do not remove.
+    default_config:
+    # Emit system_log_event so failed login warnings are persisted in recorder DB and can trigger alerts
+    system_log:
+      fire_event: true
+    # Load frontend themes from the themes folder
+    frontend:
+      themes: !include_dir_merge_named themes
+
+    automation: !include automations.yaml
+    script: !include scripts.yaml
+    scene: !include scenes.yaml
 env:
   - name: TZ
     value: "America/New_York"

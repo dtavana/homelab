@@ -3,6 +3,8 @@ controller:
   minAvailable: 1
   config:
     use-gzip: "true"
+    use-forwarded-headers: "true"
+    proxy-real-ip-cidr: "10.42.0.0/16"
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
