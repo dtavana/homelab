@@ -18,6 +18,8 @@ spec:
     spec:
       serviceAccountName: homepage
       automountServiceAccountToken: true
+      securityContext:
+        fsGroup: 1000
       containers:
         - name: homepage
           # renovate: datasource=docker depName=ghcr.io/gethomepage/homepage
@@ -63,6 +65,8 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 15
           volumeMounts:
+            - mountPath: /app/config
+              name: config
             - mountPath: /app/config/bookmarks.yaml
               name: homepage-config
               subPath: bookmarks.yaml
@@ -83,6 +87,10 @@ spec:
               name: homepage-config
               subPath: kubernetes.yaml
               readOnly: true
+            - mountPath: /app/config/proxmox.yaml
+              name: homepage-config
+              subPath: proxmox.yaml
+              readOnly: true
             - mountPath: /app/config/services.yaml
               name: homepage-config
               subPath: services.yaml
@@ -95,11 +103,9 @@ spec:
               name: homepage-config
               subPath: widgets.yaml
               readOnly: true
-            - mountPath: /app/config/logs
-              name: logs
       volumes:
         - name: homepage-config
           configMap:
             name: homepage-config
-        - name: logs
+        - name: config
           emptyDir: {}
