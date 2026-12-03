@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/headlamp
+  - ./httproute.yaml
 configMapGenerator:
   - name: headlamp-values
     namespace: flux-system

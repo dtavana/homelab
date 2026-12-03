@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/pihole
+  - ./httproute.yaml
 configMapGenerator:
   - name: pihole-values
     namespace: flux-system

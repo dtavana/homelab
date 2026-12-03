@@ -1,0 +1,39 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: pihole
+  namespace: pihole-system
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "Pi-hole"
+    gethomepage.dev/group: "Network & Apps"
+    gethomepage.dev/icon: "pi-hole.svg"
+    gethomepage.dev/description: "DNS & ad blocking"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=pihole"
+    gethomepage.dev/weight: "10"
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+  hostnames:
+    - pihole.internal.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /admin
+            statusCode: 302
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: pihole-system-pihole-web
+          port: 80

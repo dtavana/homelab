@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/zigbee2mqtt
+  - ./httproute.yaml
 configMapGenerator:
   - name: zigbee2mqtt-values
     namespace: flux-system

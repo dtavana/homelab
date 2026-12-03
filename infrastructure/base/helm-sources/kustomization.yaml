@@ -13,3 +13,5 @@ resources:
   - cloudnative-pg-helmrepo.yaml
   - prometheus-community-helmrepo.yaml
   - kubernetes-mcp-server-oci.yaml
+  - gateway-api-crds-oci.yaml
+  - nginx-gateway-fabric-oci.yaml

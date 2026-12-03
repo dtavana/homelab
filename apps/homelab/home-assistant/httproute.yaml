@@ -1,0 +1,67 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: home-assistant-public
+  namespace: hass-system
+spec:
+  parentRefs:
+    - name: public
+      namespace: nginx-gateway-system
+      sectionName: http
+  hostnames:
+    - hass.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: hass-system-home-assistant
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: home-assistant-internal
+  namespace: hass-system
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "Home Assistant"
+    gethomepage.dev/group: "Smart Home"
+    gethomepage.dev/icon: "home-assistant.svg"
+    gethomepage.dev/href: "https://hass.dtavana.dev"
+    gethomepage.dev/description: "Home automation hub (Public)"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=home-assistant"
+    gethomepage.dev/weight: "10"
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-hass
+  hostnames:
+    - hass.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: hass-system-home-assistant
+          port: 8080
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ProxySettingsPolicy
+metadata:
+  name: home-assistant-proxy-settings
+  namespace: hass-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: home-assistant-public
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: home-assistant-internal
+  timeout:
+    read: "3600s"
+    send: "3600s"

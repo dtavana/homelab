@@ -5,6 +5,7 @@ generatorOptions:
 resources:
   - ../../base/home-assistant
   - ./ingress-internal.yaml
+  - ./httproute.yaml
 configMapGenerator:
   - name: home-assistant-values
     namespace: flux-system

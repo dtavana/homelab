@@ -1,0 +1,45 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homepage-public
+  namespace: homepage-system
+spec:
+  parentRefs:
+    - name: public
+      namespace: nginx-gateway-system
+      sectionName: http
+  hostnames:
+    - homepage.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: homepage
+          port: 3000
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homepage-internal
+  namespace: homepage-system
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-homepage
+  hostnames:
+    - homepage.internal.dtavana.dev
+    - homepage.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: homepage
+          port: 3000

@@ -1,0 +1,28 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: esphome
+  namespace: hass-system
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "ESPHome"
+    gethomepage.dev/group: "Smart Home"
+    gethomepage.dev/icon: "esphome.svg"
+    gethomepage.dev/description: "ESP device firmware builder"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=hass-system-esphome"
+    gethomepage.dev/weight: "30"
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+  hostnames:
+    - esphome.internal.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: hass-system-esphome
+          port: 6052

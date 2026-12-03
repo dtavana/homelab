@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/kubernetes-mcp-server
+  - ./httproute.yaml
 configMapGenerator:
   - name: kubernetes-mcp-server-values
     namespace: flux-system

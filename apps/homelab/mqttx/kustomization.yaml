@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/mqttx
+  - ./httproute.yaml
 configMapGenerator:
   - name: mqttx-values
     namespace: flux-system

@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/esphome
+  - ./httproute.yaml
 configMapGenerator:
   - name: esphome-values
     namespace: flux-system
