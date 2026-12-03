@@ -4,8 +4,13 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/home-assistant
+  - ./ingress-internal.yaml
 configMapGenerator:
   - name: home-assistant-values
     namespace: flux-system
     files:
       - values.yaml=./values.yaml
+  - name: hass-cream-theme
+    namespace: hass-system
+    files:
+      - cream.yaml=./themes/cream.yaml
