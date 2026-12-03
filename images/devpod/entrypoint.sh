@@ -121,7 +121,7 @@ if [[ -n "${PUBLIC_KEY_URL:-}" ]]; then
     fi
 fi
 
-for key_type in ed25519 rsa; do
+for key_type in ed25519; do
     host_key="$ssh_dir/sshd_host_${key_type}_key"
     if [[ ! -s "$host_key" ]]; then
         ssh-keygen -q -t "$key_type" -f "$host_key" -N ''
@@ -198,7 +198,9 @@ X11Forwarding no
 UseDNS no
 SetEnv HOME=${user_home} CODEX_HOME=${codex_home} KUBECONFIG=${kubeconfig_path}
 HostKey ${ssh_dir}/sshd_host_ed25519_key
-HostKey ${ssh_dir}/sshd_host_rsa_key
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
 Subsystem sftp /usr/lib/openssh/sftp-server
 EOF
 
