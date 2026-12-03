@@ -7,10 +7,11 @@ require "digest"
 require "yaml"
 
 ROOT = File.expand_path("..", __dir__)
-DEFAULT_TARGET = "nginx-system-nginx-ingress-nginx-controller.nginx-system.svc.cluster.local"
+DEFAULT_TARGET = "public-nginx.nginx-gateway-system.svc.cluster.local"
 DEFAULT_VALUES_OUTPUT = File.join(ROOT, "infrastructure", "homelab", "pangolin", "values.yaml")
 DEFAULT_BLUEPRINT_INPUT = File.join(ROOT, "infrastructure", "homelab", "pangolin", "blueprint.yaml")
-PUBLIC_CLASS = "nginx"
+PUBLIC_GATEWAY_NAME = "public"
+PUBLIC_GATEWAY_NAMESPACE = "nginx-gateway-system"
 
 options = {
   values_output: DEFAULT_VALUES_OUTPUT,
@@ -39,50 +40,22 @@ def normalize_host(host)
   host.to_s.delete_prefix("*.").delete('"').delete("'").strip
 end
 
-def public_ingress?(config)
-  return false unless config.is_a?(Hash)
-  return false if config.key?("enabled") && config["enabled"] == false
+def public_httproute?(doc)
+  return false unless doc.is_a?(Hash)
+  return false unless doc["kind"] == "HTTPRoute"
 
-  ingress_class = config["className"] || config["ingressClassName"]
-  ingress_class == PUBLIC_CLASS
-end
+  Array(doc.dig("spec", "parentRefs")).any? do |ref|
+    next false unless ref.is_a?(Hash)
 
-def hosts_from_host_entries(entries)
-  Array(entries).map do |entry|
-    case entry
-    when Hash
-      entry["host"]
-    when String
-      entry
-    end
-  end.compact
-end
-
-def collect_hosts_from_values(node, hosts)
-  return unless node.is_a?(Hash)
-
-  node.each do |key, value|
-    if key == "ingress" && value.is_a?(Hash)
-      hosts.concat(hosts_from_host_entries(value["hosts"])) if public_ingress?(value)
-
-      value.each_value do |nested|
-        hosts.concat(hosts_from_host_entries(nested["hosts"])) if public_ingress?(nested)
-      end
-    end
-
-    collect_hosts_from_values(value, hosts) if value.is_a?(Hash)
-    value.each { |item| collect_hosts_from_values(item, hosts) } if value.is_a?(Array)
+    ref_namespace = ref["namespace"] || doc.dig("metadata", "namespace")
+    ref["name"] == PUBLIC_GATEWAY_NAME && ref_namespace == PUBLIC_GATEWAY_NAMESPACE
   end
 end
 
-def collect_hosts_from_ingress(doc, hosts)
-  return unless doc.is_a?(Hash)
-  return unless doc["kind"] == "Ingress"
-  return unless doc.dig("spec", "ingressClassName") == PUBLIC_CLASS
+def collect_hosts_from_httproute(doc, hosts)
+  return unless public_httproute?(doc)
 
-  Array(doc.dig("spec", "rules")).each do |rule|
-    hosts << rule["host"] if rule.is_a?(Hash)
-  end
+  hosts.concat(Array(doc.dig("spec", "hostnames")))
 end
 
 def resource_key(host)
@@ -130,8 +103,7 @@ Dir[File.join(ROOT, "{apps,infrastructure}", "homelab", "**", "*.yaml")].sort.ea
   next if path == options[:values_output]
 
   YAML.load_stream(File.read(path)) do |doc|
-    collect_hosts_from_ingress(doc, hosts)
-    collect_hosts_from_values(doc, hosts) if File.basename(path) == "values.yaml"
+    collect_hosts_from_httproute(doc, hosts)
   end
 end
 
