@@ -1,8 +1,2 @@
-public-resources:
-  minecraft:
-    name: Minecraft
-    protocol: tcp
-    proxy-port: 25565
-    targets:
-      - hostname: minecraft-system-minecraft.minecraft-system.svc.cluster.local
-        port: 25565
+# Explicit non-HTTP Pangolin blueprint resources merged by scripts/generate-pangolin-blueprint.rb.
+public-resources: {}
