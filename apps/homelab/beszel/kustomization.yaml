@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/beszel
+  - ./httproute.yaml
 configMapGenerator:
   - name: beszel-values
     namespace: flux-system

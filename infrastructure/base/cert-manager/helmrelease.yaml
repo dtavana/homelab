@@ -5,6 +5,8 @@ metadata:
   namespace: flux-system
 spec:
   interval: 15m
+  dependsOn:
+    - name: gateway-api-crds
   chart:
     spec:
       chart: cert-manager
@@ -27,3 +29,8 @@ spec:
     installCRDs: true
     prometheus:
       enabled: false
+    config:
+      apiVersion: controller.config.cert-manager.io/v1alpha1
+      kind: ControllerConfiguration
+      gatewayAPI:
+        enabled: true

@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - nginxproxy-internal.yaml
+  - nginxproxy-public.yaml
+  - gateway-internal.yaml
+  - gateway-public.yaml
+  - httproute-redirect.yaml
+  - routes/longhorn.yaml
+  - routes/monitoring.yaml
+  - routes/mqtt-broker.yaml

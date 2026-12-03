@@ -1,0 +1,15 @@
+nginxGateway:
+  gatewayClassName: nginx
+  replicas: 1
+  productTelemetry:
+    enable: false
+  metrics:
+    enable: true
+  snippets:
+    enable: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi

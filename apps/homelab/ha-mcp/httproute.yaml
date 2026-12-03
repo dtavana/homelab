@@ -1,0 +1,36 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ha-mcp
+  namespace: hass-system
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+  hostnames:
+    - ha-mcp.internal.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: hass-system-ha-mcp
+          port: 8086
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ProxySettingsPolicy
+metadata:
+  name: ha-mcp-proxy-settings
+  namespace: hass-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: ha-mcp
+  timeout:
+    read: "3600s"
+    send: "3600s"
+  buffering:
+    disable: true

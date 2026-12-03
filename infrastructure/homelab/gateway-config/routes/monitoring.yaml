@@ -1,0 +1,113 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana
+  namespace: monitoring-system
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "Grafana"
+    gethomepage.dev/group: "Observability"
+    gethomepage.dev/icon: "grafana.svg"
+    gethomepage.dev/description: "Dashboards & metrics"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=grafana"
+    gethomepage.dev/weight: "10"
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+  hostnames:
+    - grafana.internal.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: monitoring-system-kube-prometheus-stack-grafana
+          port: 80
+---
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ProxySettingsPolicy
+metadata:
+  name: grafana-proxy-settings
+  namespace: monitoring-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: grafana
+  timeout:
+    read: "3600s"
+    send: "3600s"
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: alertmanager
+  namespace: monitoring-system
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "Alertmanager"
+    gethomepage.dev/group: "Observability"
+    gethomepage.dev/icon: "alertmanager.svg"
+    gethomepage.dev/description: "Cluster alert routing"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=alertmanager"
+    gethomepage.dev/weight: "30"
+    gethomepage.dev/widget.type: "prometheusmetric"
+    gethomepage.dev/widget.url: "http://kube-prometheus-stack-prometheus.monitoring-system.svc.cluster.local:9090"
+    gethomepage.dev/widget.metrics.0.label: "Firing"
+    gethomepage.dev/widget.metrics.0.query: 'count(ALERTS{alertstate="firing",alertname!="Watchdog"}) or vector(0)'
+    gethomepage.dev/widget.metrics.0.format.type: "number"
+    gethomepage.dev/widget.metrics.1.label: "Critical"
+    gethomepage.dev/widget.metrics.1.query: 'count(ALERTS{alertstate="firing",severity="critical"}) or vector(0)'
+    gethomepage.dev/widget.metrics.1.format.type: "number"
+    gethomepage.dev/widget.metrics.2.label: "Warning"
+    gethomepage.dev/widget.metrics.2.query: 'count(ALERTS{alertstate="firing",severity="warning"}) or vector(0)'
+    gethomepage.dev/widget.metrics.2.format.type: "number"
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+  hostnames:
+    - alertmanager.internal.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: kube-prometheus-stack-alertmanager
+          port: 9093
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: prometheus
+  namespace: monitoring-system
+  annotations:
+    gethomepage.dev/enabled: "true"
+    gethomepage.dev/name: "Prometheus"
+    gethomepage.dev/group: "Observability"
+    gethomepage.dev/icon: "prometheus.svg"
+    gethomepage.dev/description: "Metrics scraper & TSDB"
+    gethomepage.dev/pod-selector: "app.kubernetes.io/name=prometheus"
+    gethomepage.dev/weight: "20"
+    gethomepage.dev/widget.type: "prometheus"
+    gethomepage.dev/widget.url: "http://kube-prometheus-stack-prometheus.monitoring-system.svc.cluster.local:9090"
+spec:
+  parentRefs:
+    - name: internal
+      namespace: nginx-gateway-system
+      sectionName: https-internal
+  hostnames:
+    - prometheus.internal.dtavana.dev
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: kube-prometheus-stack-prometheus
+          port: 9090

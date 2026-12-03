@@ -4,6 +4,7 @@ generatorOptions:
   disableNameSuffixHash: true
 resources:
   - ../../base/dbgate
+  - ./httproute.yaml
 configMapGenerator:
   - name: dbgate-values
     namespace: flux-system

@@ -5,6 +5,7 @@ generatorOptions:
 resources:
   - ../../base/ha-mcp
   - ./ha-mcp-token.sops.yaml
+  - ./httproute.yaml
 configMapGenerator:
   - name: ha-mcp-values
     namespace: flux-system

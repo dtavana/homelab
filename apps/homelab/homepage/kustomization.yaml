@@ -4,6 +4,7 @@ resources:
   - ../../base/homepage
   - ingress.yaml
   - ingress-internal.yaml
+  - httproute.yaml
 configMapGenerator:
   - name: homepage-config
     namespace: homepage-system

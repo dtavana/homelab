@@ -5,6 +5,7 @@ generatorOptions:
 resources:
   - ../../base/govee2mqtt
   - ./govee-credentials.sops.yaml
+  - ./httproute.yaml
 configMapGenerator:
   - name: govee2mqtt-values
     namespace: flux-system

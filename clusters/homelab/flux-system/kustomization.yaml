@@ -5,6 +5,7 @@ resources:
   - gotk-sync.yaml
   - apps-kustomization.yaml
   - infra-kustomization.yaml
+  - gateway-config-kustomization.yaml
 patches:
   - target:
       group: source.toolkit.fluxcd.io
