@@ -39,6 +39,8 @@ ingress:
   enabled: true
   className: "nginx"
   annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     gethomepage.dev/enabled: "true"
     gethomepage.dev/name: "Home Assistant"
     gethomepage.dev/group: "Smart Home"
@@ -105,3 +107,21 @@ initContainers:
     volumeMounts:
       - name: hass-system-home-assistant
         mountPath: /config
+  - name: install-cream-theme
+    image: alpine:latest
+    command: ["/bin/sh", "-c"]
+    args:
+      - |
+        set -e
+        mkdir -p /config/themes
+        cp /themes-src/cream.yaml /config/themes/cream.yaml
+    volumeMounts:
+      - name: hass-system-home-assistant
+        mountPath: /config
+      - name: hass-cream-theme
+        mountPath: /themes-src
+        readOnly: true
+additionalVolumes:
+  - name: hass-cream-theme
+    configMap:
+      name: hass-cream-theme
