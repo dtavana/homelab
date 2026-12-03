@@ -8,7 +8,7 @@ controllers:
         image:
           repository: ghcr.io/esphome/esphome
           # renovate: datasource=docker depName=ghcr.io/esphome/esphome
-          tag: "2026.9.1"
+          tag: "2026.11.2"
         env:
           ESPHOME_DASHBOARD_USE_PING: "true"
         resources:
