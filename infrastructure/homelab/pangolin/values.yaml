@@ -4,7 +4,7 @@ global:
     fsGroup: 65534
     fsGroupChangePolicy: OnRootMismatch
   podAnnotations:
-    checksum/pangolin-blueprint: "d70e020053c3a03ee6a73cd1007cd01673f2489c7bbecd0c20d2215b11622640"
+    checksum/pangolin-blueprint: "235cdabf80f59e4d4ab74e2d153ece727f51216d29823bbf1a4dd034a7834f30"
 newtInstances:
   - name: main-tunnel
     enabled: true
@@ -27,7 +27,7 @@ newtInstances:
           auth:
             sso-enabled: false
           targets:
-          - hostname: nginx-system-nginx-ingress-nginx-controller.nginx-system.svc.cluster.local
+          - hostname: public-nginx.nginx-gateway-system.svc.cluster.local
             port: 80
             method: http
         homepage-dtavana-dev:
@@ -37,6 +37,6 @@ newtInstances:
           auth:
             sso-enabled: true
           targets:
-          - hostname: nginx-system-nginx-ingress-nginx-controller.nginx-system.svc.cluster.local
+          - hostname: public-nginx.nginx-gateway-system.svc.cluster.local
             port: 80
             method: http
