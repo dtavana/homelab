@@ -8,6 +8,7 @@ resources:
   - dashboard-ssd-health.yaml
   - smartmon-prometheusrule.yaml
   - alertmanager-discord-config.yaml
+  - alertmanager-discord-secret.sops.yaml
 configMapGenerator:
   - name: kube-prometheus-stack-values
     namespace: flux-system
