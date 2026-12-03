@@ -5,7 +5,7 @@ controllers:
         image:
           repository: dbgate/dbgate
           # renovate: datasource=docker depName=dbgate/dbgate
-          tag: latest
+          tag: "7.2.6"
         env:
           CONNECTIONS: homelab
           LABEL_homelab: Homelab Postgres

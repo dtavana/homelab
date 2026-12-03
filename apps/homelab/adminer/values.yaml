@@ -5,7 +5,7 @@ controllers:
         image:
           repository: adminer
           # renovate: datasource=docker depName=adminer
-          tag: latest
+          tag: "6.3.1"
         env:
           ADMINER_DEFAULT_SERVER: homelab-postgres-rw.postgres-system.svc.cluster.local
           ADMINER_DESIGN: dracula

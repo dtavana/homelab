@@ -5,7 +5,7 @@ controllers:
         image:
           repository: ghcr.io/koenkk/zigbee2mqtt
           # renovate: datasource=docker depName=ghcr.io/koenkk/zigbee2mqtt
-          tag: latest
+          tag: "2.14.4"
         env:
           # MQTT broker
           ZIGBEE2MQTT_CONFIG_MQTT_SERVER: mqtt://mosquitto.mqtt-broker-system.svc.cluster.local:1883

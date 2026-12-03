@@ -4,7 +4,8 @@ controllers:
       main:
         image:
           repository: ghcr.io/itzg/minecraft-server
-          tag: latest
+          # renovate: datasource=docker depName=ghcr.io/itzg/minecraft-server
+          tag: "2026.11.1"
         env:
           EULA: "TRUE"
           TYPE: "PAPER"
@@ -24,7 +25,8 @@ controllers:
       playit:
         image:
           repository: ghcr.io/playit-cloud/playit-agent
-          tag: latest
+          # renovate: datasource=docker depName=ghcr.io/playit-cloud/playit-agent
+          tag: "2.1.0"
         env:
           SECRET_KEY:
             secretKeyRef:
