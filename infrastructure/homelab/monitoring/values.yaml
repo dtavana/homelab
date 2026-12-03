@@ -8,6 +8,13 @@ prometheus-node-exporter:
       mountPath: /host/var/lib/node_exporter/textfile_collector
       readOnly: true
       mountPropagation: HostToContainer
+  prometheus:
+    monitor:
+      relabelings:
+        - sourceLabels:
+            - __meta_kubernetes_pod_node_name
+          action: replace
+          targetLabel: instance
 grafana:
   enabled: true
   defaultDashboardsTimezone: America/New_York

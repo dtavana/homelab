@@ -35,8 +35,9 @@ spec:
           title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
           message: |-
             {{ range .Alerts -}}
-            **{{ .Labels.alertname }}** ({{ or .Labels.severity "warning" }}{{ if .Labels.namespace }} | `{{ .Labels.namespace }}`{{ end }})
-            {{ or .Annotations.summary .Annotations.description .Annotations.message "No details provided" }}
+            **{{ .Labels.alertname }}** ({{ or .Labels.severity "warning" }}{{ if .Labels.node }} | `{{ .Labels.node }}`{{ else if and .Labels.instance (eq .Labels.job "node-exporter") }} | `{{ .Labels.instance }}`{{ end }}{{ if .Labels.namespace }} | `{{ .Labels.namespace }}`{{ end }})
+            {{ if .Annotations.summary }}{{ .Annotations.summary }}{{ end }}{{ if and .Annotations.summary .Annotations.description (ne .Annotations.description .Annotations.summary) }}
+            {{ end }}{{ if and .Annotations.description (ne .Annotations.description .Annotations.summary) }}{{ .Annotations.description }}{{ else if and (not .Annotations.summary) .Annotations.message }}{{ .Annotations.message }}{{ else if not .Annotations.summary }}No details provided{{ end }}
             {{ end }}
     - name: discord-critical
       discordConfigs:
@@ -47,6 +48,7 @@ spec:
           title: '[CRITICAL {{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
           message: |-
             {{ range .Alerts -}}
-            **{{ .Labels.alertname }}** ({{ or .Labels.severity "critical" }}{{ if .Labels.namespace }} | `{{ .Labels.namespace }}`{{ end }})
-            {{ or .Annotations.summary .Annotations.description .Annotations.message "No details provided" }}
+            **{{ .Labels.alertname }}** ({{ or .Labels.severity "critical" }}{{ if .Labels.node }} | `{{ .Labels.node }}`{{ else if and .Labels.instance (eq .Labels.job "node-exporter") }} | `{{ .Labels.instance }}`{{ end }}{{ if .Labels.namespace }} | `{{ .Labels.namespace }}`{{ end }})
+            {{ if .Annotations.summary }}{{ .Annotations.summary }}{{ end }}{{ if and .Annotations.summary .Annotations.description (ne .Annotations.description .Annotations.summary) }}
+            {{ end }}{{ if and .Annotations.description (ne .Annotations.description .Annotations.summary) }}{{ .Annotations.description }}{{ else if and (not .Annotations.summary) .Annotations.message }}{{ .Annotations.message }}{{ else if not .Annotations.summary }}No details provided{{ end }}
             {{ end }}
