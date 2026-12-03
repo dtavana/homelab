@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: flux-alerts
+  namespace: monitoring-system
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: flux.rules
+      rules:
+        - alert: FluxGitRepositoryNotReady
+          expr: gotk_resource_info{customresource_kind="GitRepository", ready!="True", suspended!="true"} == 1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Flux GitRepository {{ $labels.namespace }}/{{ $labels.name }} is not ready"
+            description: "GitRepository {{ $labels.name }} ({{ $labels.url }}) has not been Ready for more than 10 minutes."
+        - alert: FluxKustomizationNotReady
+          expr: gotk_resource_info{customresource_kind="Kustomization", ready!="True", suspended!="true"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Flux Kustomization {{ $labels.namespace }}/{{ $labels.name }} is not ready"
+            description: "Kustomization {{ $labels.name }} has not been Ready for more than 15 minutes."

@@ -11,3 +11,8 @@ spec:
     - kind: GitRepository
       name: "flux-system"
       namespace: "flux-system"
+  exclusionList:
+    - "unable to list remote"
+    - "context deadline exceeded"
+    - "TLS handshake timeout"
+    - "^stored artifact for commit 'main@sha1:"
