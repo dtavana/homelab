@@ -5,7 +5,7 @@ controllers:
         image:
           repository: henrygd/beszel
           # renovate: datasource=docker depName=henrygd/beszel
-          tag: latest
+          tag: "0.19.0"
         env:
           PORT: 8090
           TZ: "America/New_York"
@@ -18,7 +18,7 @@ controllers:
         image:
           repository: henrygd/beszel-agent
           # renovate: datasource=docker depName=henrygd/beszel-agent
-          tag: latest
+          tag: "0.19.0"
         env:
           KEY: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEjWnqu98ZQU+E6z3Pa5h/+hRiF4pWvjUO9410eRBbXw"
           PORT: "45876"

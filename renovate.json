@@ -55,17 +55,29 @@
       "matchDatasources": ["docker"],
       "matchDepNames": ["ghcr.io/matter-js/matterjs-server"],
       "enabled": false
+    },
+    {
+      "description": "Group Beszel hub and agent updates together so they stay on the same version.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["henrygd/beszel", "henrygd/beszel-agent"],
+      "groupName": "beszel"
     }
   ],
   "flux": {
     "managerFilePatterns": ["/\\.yaml$/"]
+  },
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/(apps|infrastructure)/.*/(deployment|statefulset|daemonset|cronjob|job)\\.yaml$/"
+    ]
   },
   "customManagers": [
     {
       "customType": "regex",
       "managerFilePatterns": ["/apps/.*/values\\.yaml$/", "/infrastructure/.*/values\\.yaml$/"],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>[^\\s]+)(?:\\s+versioning=(?<versioning>[^\\s]+))?\\n.*?tag:\\s*['\"]?(?<currentValue>[^\\s'\"]+)['\"]?"
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>[^\\s]+)(?:\\s+versioning=(?<versioning>[^\\s]+))?\\n.*?tag:\\s*['\"]?(?<currentValue>[^\\s'\"]+)['\"]?",
+        "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+)\\s+depName=(?<depName>[^\\s]+)(?:\\s+versioning=(?<versioning>[^\\s]+))?\\n.*?image:\\s*['\"]?[^\\s'\"]+:(?<currentValue>[^\\s'\":/]+)['\"]?"
       ]
     },
     {

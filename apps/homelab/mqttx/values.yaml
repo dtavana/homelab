@@ -5,7 +5,7 @@ controllers:
         image:
           repository: emqx/mqttx-web
           # renovate: datasource=docker depName=emqx/mqttx-web
-          tag: latest
+          tag: "v1.13.0"
 service:
   main:
     controller: main
