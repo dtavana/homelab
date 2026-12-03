@@ -9,15 +9,15 @@ ARG KUBECTL_VERSION=1.34.1
 # renovate: datasource=github-releases depName=helm/helm extractVersion=^v(?<version>.*)$
 ARG HELM_VERSION=3.17.3
 # renovate: datasource=github-releases depName=fluxcd/flux2 extractVersion=^v(?<version>.*)$
-ARG FLUX_VERSION=2.5.1
+ARG FLUX_VERSION=2.10.1
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/v(?<version>.*)$
 ARG KUSTOMIZE_VERSION=5.6.0
 # renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.*)$
 ARG GH_VERSION=2.67.0
 # renovate: datasource=github-releases depName=getsops/sops extractVersion=^v(?<version>.*)$
-ARG SOPS_VERSION=3.9.4
+ARG SOPS_VERSION=3.13.3
 # renovate: datasource=github-releases depName=FiloSottile/age extractVersion=^v(?<version>.*)$
-ARG AGE_VERSION=1.2.0
+ARG AGE_VERSION=1.4.0
 # renovate: datasource=github-releases depName=mikefarah/yq extractVersion=^v(?<version>.*)$
 ARG YQ_VERSION=4.45.1
 # renovate: datasource=github-releases depName=jj-vcs/jj extractVersion=^v(?<version>.*)$
@@ -71,43 +71,82 @@ RUN set -eux; \
         *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
     install -d -m 0755 /usr/local/bin; \
+    dl_dir="$(mktemp -d /tmp/devpod-dl.XXXXXX)"; \
+    cd "$dl_dir"; \
     curl --fail --silent --show-error --location \
         "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
-        --output /usr/local/bin/kubectl; \
+        --output kubectl; \
+    kubectl_sha="$(curl --fail --silent --show-error --location \
+        "https://dl.k8s.io/release/v${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl.sha256" \
+        | tr -d '[:space:]')"; \
+    test -n "$kubectl_sha"; \
+    printf '%s  kubectl\n' "$kubectl_sha" | sha256sum -c -; \
+    install -m 0755 kubectl /usr/local/bin/kubectl; \
     curl --fail --silent --show-error --location \
         "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${helm_arch}.tar.gz" \
-        | tar -xz -C /tmp; \
-    install -m 0755 "/tmp/linux-${helm_arch}/helm" /usr/local/bin/helm; \
-    rm -rf "/tmp/linux-${helm_arch}"; \
+        --output "helm-v${HELM_VERSION}-linux-${helm_arch}.tar.gz"; \
+    curl --fail --silent --show-error --location \
+        "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${helm_arch}.tar.gz.sha256sum" \
+        | sha256sum -c -; \
+    tar -xzf "helm-v${HELM_VERSION}-linux-${helm_arch}.tar.gz" -C "$dl_dir"; \
+    install -m 0755 "${dl_dir}/linux-${helm_arch}/helm" /usr/local/bin/helm; \
     curl --fail --silent --show-error --location \
         "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_linux_${flux_arch}.tar.gz" \
-        | tar -xz -C /usr/local/bin flux; \
+        --output "flux_${FLUX_VERSION}_linux_${flux_arch}.tar.gz"; \
+    curl --fail --silent --show-error --location \
+        "https://github.com/fluxcd/flux2/releases/download/v${FLUX_VERSION}/flux_${FLUX_VERSION}_checksums.txt" \
+        | grep "  flux_${FLUX_VERSION}_linux_${flux_arch}.tar.gz\$" \
+        | sha256sum -c -; \
+    tar -xzf "flux_${FLUX_VERSION}_linux_${flux_arch}.tar.gz" -C /usr/local/bin flux; \
     curl --fail --silent --show-error --location \
         "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_${kustomize_arch}.tar.gz" \
-        | tar -xz -C /usr/local/bin kustomize; \
+        --output "kustomize_v${KUSTOMIZE_VERSION}_linux_${kustomize_arch}.tar.gz"; \
+    curl --fail --silent --show-error --location \
+        "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/checksums.txt" \
+        | grep "  kustomize_v${KUSTOMIZE_VERSION}_linux_${kustomize_arch}.tar.gz\$" \
+        | sha256sum -c -; \
+    tar -xzf "kustomize_v${KUSTOMIZE_VERSION}_linux_${kustomize_arch}.tar.gz" -C /usr/local/bin kustomize; \
     curl --fail --silent --show-error --location \
         "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${gh_arch}.tar.gz" \
-        | tar -xz -C /tmp; \
-    install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${gh_arch}/bin/gh" /usr/local/bin/gh; \
-    rm -rf "/tmp/gh_${GH_VERSION}_linux_${gh_arch}"; \
+        --output "gh_${GH_VERSION}_linux_${gh_arch}.tar.gz"; \
+    curl --fail --silent --show-error --location \
+        "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_checksums.txt" \
+        | grep "  gh_${GH_VERSION}_linux_${gh_arch}.tar.gz\$" \
+        | sha256sum -c -; \
+    tar -xzf "gh_${GH_VERSION}_linux_${gh_arch}.tar.gz" -C "$dl_dir"; \
+    install -m 0755 "${dl_dir}/gh_${GH_VERSION}_linux_${gh_arch}/bin/gh" /usr/local/bin/gh; \
     curl --fail --silent --show-error --location \
         "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${sops_arch}" \
-        --output /usr/local/bin/sops; \
+        --output "sops-v${SOPS_VERSION}.linux.${sops_arch}"; \
+    curl --fail --silent --show-error --location \
+        "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.checksums.txt" \
+        | grep "  sops-v${SOPS_VERSION}.linux.${sops_arch}\$" \
+        | sha256sum -c -; \
+    install -m 0755 "sops-v${SOPS_VERSION}.linux.${sops_arch}" /usr/local/bin/sops; \
     curl --fail --silent --show-error --location \
         "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-${age_arch}.tar.gz" \
-        | tar -xz -C /tmp; \
-    install -m 0755 "/tmp/age/age" "/tmp/age/age-keygen" /usr/local/bin/; \
-    rm -rf /tmp/age; \
+        | tar -xz -C "$dl_dir"; \
+    install -m 0755 "${dl_dir}/age/age" "${dl_dir}/age/age-keygen" /usr/local/bin/; \
     curl --fail --silent --show-error --location \
         "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_${yq_arch}" \
-        --output /usr/local/bin/yq; \
-    mkdir -p /tmp/jj-release; \
+        --output "yq_linux_${yq_arch}"; \
+    yq_sha_col="$(curl --fail --silent --show-error --location \
+        "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/checksums_hashes_order" \
+        | awk '$0 == "SHA-256" {print NR + 1; exit}')"; \
+    test -n "$yq_sha_col"; \
+    yq_sha="$(curl --fail --silent --show-error --location \
+        "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/checksums" \
+        | awk -v col="$yq_sha_col" -v file="yq_linux_${yq_arch}" '$1 == file {print $col; exit}')"; \
+    test -n "$yq_sha"; \
+    printf '%s  yq_linux_%s\n' "$yq_sha" "${yq_arch}" | sha256sum -c -; \
+    install -m 0755 "yq_linux_${yq_arch}" /usr/local/bin/yq; \
+    mkdir -p "${dl_dir}/jj-release"; \
     curl --fail --silent --show-error --location \
         "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-${jj_arch}-unknown-linux-musl.tar.gz" \
-        | tar -xz -C /tmp/jj-release; \
-    install -m 0755 /tmp/jj-release/jj /usr/local/bin/jj; \
-    rm -rf /tmp/jj-release; \
-    chmod 0755 /usr/local/bin/kubectl /usr/local/bin/sops /usr/local/bin/yq
+        | tar -xz -C "${dl_dir}/jj-release"; \
+    install -m 0755 "${dl_dir}/jj-release/jj" /usr/local/bin/jj; \
+    cd /; \
+    rm -rf "$dl_dir"
 
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
     && if [ -f /root/.local/bin/agy ] && [ ! -e /usr/local/bin/agy ]; then \

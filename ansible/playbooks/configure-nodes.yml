@@ -165,6 +165,22 @@
         enabled: false
         masked: true
       failed_when: false
+    - name: Persist dm_crypt kernel module for Longhorn volume encryption
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/dm_crypt.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          dm_crypt
+      tags:
+        - longhorn-crypto
+    - name: Ensure dm_crypt kernel module is loaded
+      ansible.builtin.command: modprobe dm_crypt
+      args:
+        creates: /sys/module/dm_crypt
+      tags:
+        - longhorn-crypto
     - name: Create 'longhorn-lv' with a fixed size
       community.general.lvol:
         vg: ubuntu-vg
@@ -212,6 +228,7 @@
         key: "{{ item }}"
       loop:
         - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIhdUysL+DrOec70uk/tbIOV4p1PJEJpAtYOqxVEASXd datav@dtavana-pc"
+        - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIulWP47n1gkDcSvGcCg8jZV846qBODlEc+4wYMuc+U7 dtavana@Mac"
         - "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCzKwNVOQioVQL0Cm299jUSB5qgxrs5aulXosFJLTKc+ZZz7p702NeMlkkDiElIUg/9Zgj870eBifEl6mQoYLsuINyRdWvvfQeMjEROvR0f+QKDn11uvvQQQEoU7CaoZihg3OX6PKYTFwtBkGfS6rX5RtaeBp3NfrJBm1a7A38wkzw0w/dmazY/lGrhdy/4pCDaP/I0PLP5f3GKjoVB4gVrHNl1vSp+xX2LPsCbmq+R11X7i+z+z6WnH7Qi+d8YsxC+kS58umTRAkTi7zgNTidaZc7DYtvPfaup6KR6W8zEpc8idBk+mD9cAfHW/bJAMdCq4ApT5gHy5xGAb8WZ/csJooiT69jxyPfUiH0thA+WHRCwhJ6M06RzdTlEgMRy72Zj4SLPeEf8S21Zo3Q9xCR4/Hy9/KKLZrAooz31W/FYnzgmq8yO240A3YV3bfPqMcwsmDSj8Ikxbi4QzXxRvG8menjXScFmmAgn8N4wa96m1BX9BR1EozU5BTD61TBYhXc= dtavana@Mac"
     - name: Allow k3s user to run sudo without a password
       ansible.builtin.copy:
