@@ -20,6 +20,15 @@
       "labels": ["renovate", "automerge"]
     },
     {
+      "description": "Automerge ha-mcp minor and major updates after a 7-day buffer so the Home Assistant Helm chart updates first.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/homeassistant-ai/ha-mcp"],
+      "matchUpdateTypes": ["major", "minor"],
+      "minimumReleaseAge": "7 days",
+      "automerge": true,
+      "labels": ["renovate", "automerge"]
+    },
+    {
       "description": "Automerge patch-level Helm chart updates after CI passes.",
       "matchDatasources": ["helm"],
       "matchUpdateTypes": ["patch"],
