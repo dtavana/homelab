@@ -43,6 +43,8 @@ alertmanager:
         hosts:
           - alertmanager.internal.dtavana.dev
   alertmanagerSpec:
+    alertmanagerConfigMatcherStrategy:
+      type: None
     storage:
       volumeClaimTemplate:
         spec:
@@ -85,6 +87,8 @@ prometheus:
 kubeControllerManager:
   enabled: false
 kubeEtcd:
+  enabled: false
+kubeProxy:
   enabled: false
 kubeScheduler:
   enabled: false

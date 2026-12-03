@@ -1,0 +1,52 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: discord-alerts
+  namespace: flux-system
+spec:
+  route:
+    receiver: discord-default
+    groupBy:
+      - alertname
+      - namespace
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 12h
+    matchers:
+      - name: alertname
+        value: Watchdog|InfoInhibitor
+        matchType: "!~"
+      - name: severity
+        value: critical|warning
+        matchType: "=~"
+    routes:
+      - receiver: discord-critical
+        matchers:
+          - name: severity
+            value: critical
+            matchType: "="
+  receivers:
+    - name: discord-default
+      discordConfigs:
+        - apiURL:
+            name: discord-webhook-url
+            key: address
+          sendResolved: true
+          title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
+          message: |-
+            {{ range .Alerts -}}
+            **{{ .Labels.alertname }}** ({{ or .Labels.severity "warning" }}{{ if .Labels.namespace }} | `{{ .Labels.namespace }}`{{ end }})
+            {{ or .Annotations.summary .Annotations.description .Annotations.message "No details provided" }}
+            {{ end }}
+    - name: discord-critical
+      discordConfigs:
+        - apiURL:
+            name: discord-webhook-url-critical
+            key: address
+          sendResolved: true
+          title: '[CRITICAL {{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
+          message: |-
+            {{ range .Alerts -}}
+            **{{ .Labels.alertname }}** ({{ or .Labels.severity "critical" }}{{ if .Labels.namespace }} | `{{ .Labels.namespace }}`{{ end }})
+            {{ or .Annotations.summary .Annotations.description .Annotations.message "No details provided" }}
+            {{ end }}
