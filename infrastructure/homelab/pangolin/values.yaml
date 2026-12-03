@@ -4,7 +4,7 @@ global:
     fsGroup: 65534
     fsGroupChangePolicy: OnRootMismatch
   podAnnotations:
-    checksum/pangolin-blueprint: "a810c979098b59255ed72e0cf499d7ed54e5b6e7e55015003250b88d7ade465d"
+    checksum/pangolin-blueprint: "d70e020053c3a03ee6a73cd1007cd01673f2489c7bbecd0c20d2215b11622640"
 newtInstances:
   - name: main-tunnel
     enabled: true
@@ -40,10 +40,3 @@ newtInstances:
           - hostname: nginx-system-nginx-ingress-nginx-controller.nginx-system.svc.cluster.local
             port: 80
             method: http
-        minecraft:
-          name: Minecraft
-          protocol: tcp
-          proxy-port: 25565
-          targets:
-          - hostname: minecraft-system-minecraft.minecraft-system.svc.cluster.local
-            port: 25565

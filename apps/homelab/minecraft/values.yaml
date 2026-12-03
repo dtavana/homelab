@@ -7,10 +7,13 @@ controllers:
           tag: latest
         env:
           EULA: "TRUE"
-          ENABLE_AUTOPAUSE: "TRUE"
           TYPE: "PAPER"
           MAX_MEMORY: "3G"
-          MAX_TICK_TIME: "-1"
+          PAUSE_WHEN_EMPTY_SECONDS: "60"
+          ENABLE_WHITELIST: "TRUE"
+          ENFORCE_WHITELIST: "TRUE"
+          EXISTING_WHITELIST_FILE: "SYNCHRONIZE"
+          WHITELIST: "BSoung,twist2x"
           VERSION: "LATEST"
         resources:
           requests:
