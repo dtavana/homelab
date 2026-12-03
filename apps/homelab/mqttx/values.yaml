@@ -12,26 +12,3 @@ service:
     ports:
       http:
         port: 80
-ingress:
-  main:
-    className: nginx-internal
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt-production
-      gethomepage.dev/enabled: "true"
-      gethomepage.dev/name: "MQTTX"
-      gethomepage.dev/group: "Platform & Data"
-      gethomepage.dev/icon: "mqtt.svg"
-      gethomepage.dev/description: "MQTT broker web client"
-      gethomepage.dev/pod-selector: "app.kubernetes.io/name=mqtt-broker-system-mqttx"
-      gethomepage.dev/weight: "50"
-    hosts:
-      - host: mqttx.internal.dtavana.dev
-        paths:
-          - path: /
-            service:
-              identifier: main
-              port: http
-    tls:
-      - hosts:
-          - mqttx.internal.dtavana.dev
-        secretName: mqttx-tls

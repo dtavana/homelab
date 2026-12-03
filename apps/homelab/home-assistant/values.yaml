@@ -36,24 +36,7 @@ persistence:
   accessMode: ReadWriteOnce
   size: "10Gi"
 ingress:
-  enabled: true
-  className: "nginx"
-  annotations:
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    gethomepage.dev/enabled: "true"
-    gethomepage.dev/name: "Home Assistant"
-    gethomepage.dev/group: "Smart Home"
-    gethomepage.dev/icon: "home-assistant.svg"
-    gethomepage.dev/href: "https://hass.dtavana.dev"
-    gethomepage.dev/description: "Home automation hub (Public)"
-    gethomepage.dev/pod-selector: "app.kubernetes.io/name=home-assistant"
-    gethomepage.dev/weight: "10"
-  hosts:
-    - host: "hass.dtavana.dev"
-      paths:
-        - path: /
-          pathType: Prefix
+  enabled: false
 configuration:
   enabled: true
   forceInit: true
