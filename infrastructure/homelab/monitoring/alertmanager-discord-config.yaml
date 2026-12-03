@@ -2,7 +2,7 @@ apiVersion: monitoring.coreos.com/v1alpha1
 kind: AlertmanagerConfig
 metadata:
   name: discord-alerts
-  namespace: flux-system
+  namespace: monitoring-system
 spec:
   route:
     receiver: discord-default
@@ -29,8 +29,8 @@ spec:
     - name: discord-default
       discordConfigs:
         - apiURL:
-            name: discord-webhook-url
-            key: address
+            name: alertmanager-discord-webhook
+            key: webhook-url
           sendResolved: true
           title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
           message: |-
@@ -41,8 +41,8 @@ spec:
     - name: discord-critical
       discordConfigs:
         - apiURL:
-            name: discord-webhook-url-critical
-            key: address
+            name: alertmanager-discord-webhook
+            key: webhook-url
           sendResolved: true
           title: '[CRITICAL {{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
           message: |-
