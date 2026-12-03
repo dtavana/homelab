@@ -4,7 +4,5 @@ resources:
   - namespace.yaml
   - serviceaccount.yaml
   - rbac.yaml
-  - deployment-public.yaml
-  - deployment-internal.yaml
-  - service-public.yaml
-  - service-internal.yaml
+  - deployment.yaml
+  - service.yaml

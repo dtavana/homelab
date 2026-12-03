@@ -1,0 +1,203 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&family=Fira+Code:wght@400;500&display=swap');
+
+.theme-gray {
+  font-family: 'DM Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Catppuccin Mocha palette */
+  --ctp-crust: #11111b;
+  --ctp-mantle: #181825;
+  --ctp-base: #1e1e2e;
+  --ctp-surface0: #313244;
+  --ctp-surface1: #45475a;
+  --ctp-surface2: #585b70;
+  --ctp-text: #cdd6f4;
+  --ctp-subtext1: #bac2de;
+  --ctp-subtext0: #a6adc8;
+  --ctp-overlay0: #6c7086;
+  --ctp-mauve: #cba6f7;
+  --ctp-lavender: #b4befe;
+  --ctp-pink: #f5c2e7;
+  --ctp-maroon: #eba0ac;
+  --ctp-red: #f38ba8;
+  --ctp-peach: #fab387;
+  --ctp-yellow: #f9e2af;
+  --ctp-green: #a6e3a1;
+  --ctp-teal: #94e2d5;
+  --ctp-sky: #89dceb;
+
+  /* Homepage theme-gray RGB overrides */
+  --color-50: 245 224 220 !important;
+  --color-100: 205 214 244 !important;
+  --color-200: 205 214 244 !important;
+  --color-300: 186 194 222 !important;
+  --color-400: 166 173 200 !important;
+  --color-500: 147 153 178 !important;
+  --color-600: 108 112 134 !important;
+  --color-700: 69 71 90 !important;
+  --color-800: 30 30 46 !important;
+  --color-900: 17 17 27 !important;
+  --color-logo-start: 203 166 247 !important;
+  --color-logo-stop: 137 220 235 !important;
+
+  --scrollbar-thumb: var(--ctp-surface1);
+  --scrollbar-track: var(--ctp-crust);
+}
+
+.theme-gray body,
+.theme-gray #page_wrapper {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(203, 166, 247, 0.08), transparent 40%),
+    radial-gradient(circle at 85% 10%, rgba(137, 220, 235, 0.06), transparent 35%),
+    var(--ctp-crust) !important;
+  color: var(--ctp-text);
+}
+
+/* Header & Information Widgets */
+.theme-gray #information-widgets {
+  border-color: var(--ctp-surface0);
+}
+
+.theme-gray #information-widgets svg {
+  color: var(--ctp-mauve);
+}
+
+.theme-gray .resource-usage {
+  background-color: var(--ctp-surface0);
+}
+
+.theme-gray .resource-usage > div {
+  background-color: var(--ctp-green);
+}
+
+/* Tabs */
+.theme-gray ul[role="tablist"],
+.theme-gray #myTab {
+  background-color: var(--ctp-mantle) !important;
+  border: 1px solid var(--ctp-surface0);
+  border-radius: 0.65rem;
+  padding: 0.25rem;
+}
+
+.theme-gray button[role="tab"] {
+  color: var(--ctp-subtext0);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.theme-gray button[role="tab"]:hover {
+  background-color: rgba(49, 50, 68, 0.6) !important;
+  color: var(--ctp-text);
+}
+
+.theme-gray button[role="tab"][aria-selected="true"] {
+  background-color: var(--ctp-base) !important;
+  color: var(--ctp-mauve) !important;
+  border: 1px solid rgba(203, 166, 247, 0.45);
+}
+
+/* Service Groups & Cards */
+.theme-gray .service-group-icon > div {
+  background: var(--ctp-mauve) !important;
+}
+
+.theme-gray .service-group-name {
+  color: var(--ctp-mauve) !important;
+  letter-spacing: 0.01em;
+}
+
+.theme-gray .services-group > button > svg {
+  color: var(--ctp-mauve);
+}
+
+.theme-gray .service-card {
+  background-color: var(--ctp-mantle) !important;
+  border: 1px solid var(--ctp-surface0);
+  border-radius: 0.65rem;
+  box-shadow: 0 4px 14px rgba(17, 17, 27, 0.35);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.theme-gray .service-card:hover {
+  background-color: var(--ctp-base) !important;
+  border-color: rgba(203, 166, 247, 0.4);
+  transform: translateY(-1px);
+}
+
+.theme-gray .service-name {
+  color: var(--ctp-text);
+}
+
+.theme-gray .service-description {
+  color: var(--ctp-subtext0);
+}
+
+.theme-gray .service img {
+  border-radius: 0.4rem;
+}
+
+.theme-gray .service-block {
+  background-color: var(--ctp-crust) !important;
+  border: 1px solid rgba(49, 50, 68, 0.7);
+  border-radius: 0.45rem;
+}
+
+.theme-gray .service-block .uppercase {
+  color: var(--ctp-mauve);
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+}
+
+.theme-gray .service-block .font-thin {
+  color: var(--ctp-text);
+  font-family: 'Fira Code', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Bookmarks */
+.theme-gray .bookmark-group-name {
+  color: var(--ctp-mauve) !important;
+}
+
+.theme-gray li.bookmark > a {
+  background-color: var(--ctp-mantle) !important;
+  border: 1px solid var(--ctp-surface0);
+  border-radius: 0.55rem;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.theme-gray li.bookmark > a:hover {
+  background-color: var(--ctp-base) !important;
+  border-color: rgba(203, 166, 247, 0.4);
+  transform: translateY(-1px);
+}
+
+.theme-gray .bookmark-icon {
+  background-color: var(--ctp-crust) !important;
+}
+
+.theme-gray .bookmark-name {
+  color: var(--ctp-text);
+}
+
+/* Footer & Status Accents */
+.theme-gray #footer svg {
+  color: var(--ctp-mauve);
+}
+
+.theme-gray .bg-emerald-500,
+.theme-gray .bg-green-500 {
+  background-color: var(--ctp-green) !important;
+}
+
+.theme-gray .bg-amber-500,
+.theme-gray .bg-orange-400,
+.theme-gray .bg-orange-500 {
+  background-color: var(--ctp-peach) !important;
+}
+
+.theme-gray .bg-rose-500,
+.theme-gray .bg-red-500 {
+  background-color: var(--ctp-red) !important;
+}
+
+.theme-gray * {
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}

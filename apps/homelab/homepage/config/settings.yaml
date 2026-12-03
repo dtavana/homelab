@@ -1,22 +1,38 @@
 title: Homelab
 theme: dark
-color: slate
-headerStyle: boxed
-layout:
-  Home:
-    style: row
-    columns: 3
-  Cluster:
-    style: row
-    columns: 3
-  Data:
-    style: row
-    columns: 3
-  Devices:
-    style: row
-    columns: 3
+color: gray
+headerStyle: underlined
+cardStyle: hairline
+statusStyle: dot
+iconStyle: theme
+useEqualHeights: true
+hideVersion: true
+target: _blank
+providers:
+  longhorn:
+    url: http://longhorn-frontend.longhorn-system.svc.cluster.local
 quicklaunch:
   searchDescriptions: true
   hideInternetSearch: false
   showSearchSuggestions: true
-hideVersion: true
+layout:
+  Smart Home:
+    tab: Home
+    style: row
+    columns: 3
+    icon: mdi-home-automation
+  Network & Apps:
+    tab: Home
+    style: row
+    columns: 3
+    icon: mdi-earth
+  Observability:
+    tab: Cluster
+    style: row
+    columns: 2
+    icon: mdi-chart-line
+  Platform & Data:
+    tab: Cluster
+    style: row
+    columns: 3
+    icon: mdi-server-network

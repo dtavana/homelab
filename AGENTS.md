@@ -30,7 +30,6 @@ Before creating a commit or opening a pull request, run the relevant local quali
 
 ### B. Pre-commit Hooks
 The repository configures local hooks in `.pre-commit-config.yaml`:
-- `generate-homepage-config`: Executes `ruby scripts/generate-homepage-config.rb` to regenerate Homepage dashboard configurations when apps/infrastructure manifests change.
 - `generate-pangolin-blueprint`: Executes `ruby scripts/generate-pangolin-blueprint.rb` to regenerate Pangolin blueprint values when apps/infrastructure manifests change.
 - `yamlfmt`: Runs `yamlfmt -conf .yamlfmt.yaml`.
 - `yamllint`: Runs `yamllint --config-file .yamllint.yaml`.

@@ -10,18 +10,23 @@
       cpu: true
       memory: true
       showLabel: true
-- resources:
-    backend: resources
+- longhorn:
     expanded: true
-    cpu: true
-    memory: true
-    disk: /
+    total: true
+    labels: true
+    nodes: false
+- openmeteo:
+    label: Brookline, MA
+    latitude: 42.3318
+    longitude: -71.1212
+    timezone: America/New_York
+    units: imperial
+    cache: 5
+    format:
+      maximumFractionDigits: 0
 - datetime:
     text_size: xl
     format:
-      dateStyle: long
+      dateStyle: medium
       timeStyle: short
       hour12: true
-- search:
-    provider: duckduckgo
-    target: _blank

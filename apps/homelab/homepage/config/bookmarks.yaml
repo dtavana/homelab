@@ -1,7 +1,26 @@
-- Homelab:
-    - GitHub:
-        - icon: github-light.png
-          href: https://github.com/
-    - Homepage Docs:
+- GitOps:
+    - Homelab Repo:
+        - icon: github-light.svg
+          href: https://github.com/dtavana/homelab
+          description: Flux cluster config
+    - Pull Requests:
+        - icon: renovate.svg
+          href: https://github.com/dtavana/homelab/pulls
+          description: PRs & Renovate updates
+    - Pangolin Console:
+        - icon: pangolin.svg
+          href: https://pangolin.dtavana.dev
+          description: Public tunnel & SSO
+- Docs:
+    - Homepage:
         - icon: homepage.png
           href: https://gethomepage.dev/
+          description: Dashboard docs
+    - Flux CD:
+        - icon: flux-cd.svg
+          href: https://fluxcd.io/flux/
+          description: GitOps operator
+    - k3s:
+        - icon: k3s.svg
+          href: https://docs.k3s.io/
+          description: Lightweight Kubernetes

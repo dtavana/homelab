@@ -23,6 +23,13 @@ ingress:
     className: nginx-internal
     annotations:
       cert-manager.io/cluster-issuer: letsencrypt-production
+      gethomepage.dev/enabled: "true"
+      gethomepage.dev/name: "Govee2MQTT"
+      gethomepage.dev/group: "Smart Home"
+      gethomepage.dev/icon: "mdi-led-strip-variant"
+      gethomepage.dev/description: "Govee lighting bridge"
+      gethomepage.dev/pod-selector: "app.kubernetes.io/name=hass-system-govee2mqtt"
+      gethomepage.dev/weight: "40"
     hosts:
       - host: govee2mqtt.internal.dtavana.dev
         paths:
