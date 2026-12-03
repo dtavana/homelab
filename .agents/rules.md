@@ -10,7 +10,7 @@ When generating or modifying Kubernetes manifests and Flux GitOps resources in t
    - Link any new applications or infrastructure components by appending them to the respective `apps/homelab/kustomization.yaml` or `infrastructure/homelab/kustomization.yaml`.
 
 ### Namespaces
-3. **Namespace Naming Convention:** All infrastructure components must be placed in their own dedicated namespace following the `<name>-system` pattern (e.g., `mqtt-broker-system`, `nginx-system`). 
+3. **Namespace Naming Convention:** All infrastructure components must be placed in their own dedicated namespace following the `<name>-system` pattern (e.g., `mqtt-broker-system`, `nginx-gateway-system`).
 4. **Declarative Namespace Creation:** Do **NOT** use `createNamespace: true` inside `HelmRelease` configurations. Instead, you must manually create a standard `namespace.yaml` file declaring the namespace, and include it in the application's base `kustomization.yaml`.
 5. **App Placement:** Unless otherwise specified, Home Assistant apps and integrations (e.g., govee2mqtt, matter-server) belong in the `hass-system` namespace.
 
