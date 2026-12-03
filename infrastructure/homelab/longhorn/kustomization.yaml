@@ -5,7 +5,9 @@ generatorOptions:
 resources:
   - ../../base/longhorn
   - longhorn-backup-secret.sops.yaml
+  - longhorn-crypto-secret.sops.yaml
   - recurring-job.yaml
+  - storageclass-encrypted.yaml
 configMapGenerator:
   - name: longhorn-values
     namespace: flux-system
