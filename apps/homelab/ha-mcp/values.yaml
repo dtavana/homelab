@@ -4,8 +4,8 @@ controllers:
       main:
         image:
           repository: ghcr.io/homeassistant-ai/ha-mcp
-          # renovate: datasource=docker depName=ghcr.io/homeassistant-ai/ha-mcp
-          tag: stable
+          # renovate: datasource=docker depName=ghcr.io/homeassistant-ai/ha-mcp versioning=semver
+          tag: "9.3.0"
         command:
           - ha-mcp-web
         env:
