@@ -116,6 +116,37 @@ Noninteractive SSH commands continue to run directly. In particular, Codex
 Desktop's remote `codex app-server` connection is not wrapped in tmux so its
 machine-readable stdin and stdout remain unchanged.
 
+## Antigravity CLI & Process Supervision
+
+The Antigravity CLI (`agy`) is installed persistently at
+`/home/dev/.local/bin/agy` on the Longhorn PVC rather than baked into the
+container image. On startup, the entrypoint bootstraps `agy` if it is missing
+and preserves updates across pod restarts and base-image rebuilds.
+
+Container processes (`sshd`, `agy`, and `agy-updater`) are managed by
+`supervisord` with the control socket owned by `root:dev`, so user `dev` can
+inspect logs, restart the daemon, or trigger updates without `sudo`:
+
+```sh
+supervisorctl status
+supervisorctl tail -f agy
+supervisorctl restart agy
+devpod-agy-update
+```
+
+`devpod-agy-update` updates `/home/dev/.local/bin/agy` and restarts the
+`agy` daemon only when the running process binary differs from the binary on
+disk (`--force-restart` and `--no-restart` are also supported). Automatic
+update checks are controlled by environment variables in
+`apps/homelab/devpod/values.yaml`:
+
+- `AGY_UPDATE_ON_START` (default `"true"`): check for `agy` updates when the
+  daemon starts.
+- `AGY_AUTO_UPDATE_ENABLED` (default `"true"`): run the background
+  `agy-updater` schedule loop.
+- `AGY_AUTO_UPDATE_HOUR` (default `"4"`): local hour (`0`–`23`, in `TZ`) for
+  the daily `devpod-agy-update` check.
+
 ## Kubernetes access
 
 The pod uses the `devpod-admin` service account, which is intentionally bound

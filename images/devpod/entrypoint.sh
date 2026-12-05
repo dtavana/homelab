@@ -12,11 +12,17 @@ if [[ -z "$user_home" ]]; then
     exit 1
 fi
 
+local_bin="${user_home}/.local/bin"
+devpod_path="${local_bin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ssh_dir="$user_home/.ssh"
 authorized_keys="$ssh_dir/authorized_keys"
 codex_home="${CODEX_HOME:-${user_home}/.codex}"
 gemini_home="${GEMINI_HOME:-${user_home}/.gemini}"
 agy_log_dir="${gemini_home}/antigravity-cli"
+tz_value="${TZ:-UTC}"
+agy_update_on_start="${AGY_UPDATE_ON_START:-true}"
+agy_auto_update_enabled="${AGY_AUTO_UPDATE_ENABLED:-true}"
+agy_auto_update_hour="${AGY_AUTO_UPDATE_HOUR:-4}"
 
 bootstrap_repositories() {
     local repositories_json="${DEFAULT_REPOSITORIES_JSON:-[]}"
@@ -95,6 +101,7 @@ if [[ "$(basename "$0")" == "devpod-bootstrap" || "${1:-}" == "bootstrap" ]]; th
 fi
 
 chown "$user_name:$user_name" "$user_home"
+install -d -o "$user_name" -g "$user_name" -m 0755 "$local_bin"
 install -d -o "$user_name" -g "$user_name" -m 0700 "$ssh_dir"
 install -d -o "$user_name" -g "$user_name" -m 0700 "$codex_home"
 install -d -o "$user_name" -g "$user_name" -m 0700 "$gemini_home"
@@ -171,11 +178,17 @@ if [[ -n "${DEFAULT_REPOSITORIES_JSON:-}" ]]; then
     fi
 fi
 
-install -d -m 0755 /etc/ssh/sshd_config.d /run/sshd
+install -d -m 0755 /etc/ssh/sshd_config.d /etc/supervisor /run /run/sshd
+cat >/etc/environment <<EOF
+PATH="${devpod_path}"
+EOF
+chmod 0644 /etc/environment
+
 cat >/etc/profile.d/devpod.sh <<EOF
 export HOME=${user_home}
 export CODEX_HOME=${codex_home}
 export KUBECONFIG=${kubeconfig_path}
+export PATH=${devpod_path}
 
 # Keep interactive SSH terminals in the single shared development session.
 if [[ \$- == *i* && -t 0 && -t 1 && -z "\${TMUX:-}" ]]; then
@@ -196,7 +209,7 @@ AllowUsers ${user_name}
 UsePAM yes
 X11Forwarding no
 UseDNS no
-SetEnv HOME=${user_home} CODEX_HOME=${codex_home} KUBECONFIG=${kubeconfig_path}
+SetEnv HOME=${user_home} CODEX_HOME=${codex_home} KUBECONFIG=${kubeconfig_path} PATH=${devpod_path}
 HostKey ${ssh_dir}/sshd_host_ed25519_key
 KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
 Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
@@ -204,36 +217,81 @@ MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@op
 Subsystem sftp /usr/lib/openssh/sftp-server
 EOF
 
-start_agy_daemon() {
-    if ! command -v agy >/dev/null 2>&1; then
-        echo "agy command not found; skipping Antigravity daemon" >&2
-        return 0
+work_dir="${AGY_WORK_DIR:-${user_home}/src}"
+if [[ ! -d "$work_dir" ]]; then
+    work_dir="$user_home"
+fi
+
+for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log"; do
+    if [[ ! -e "$log_file" ]]; then
+        install -o "$user_name" -g "$user_name" -m 0644 /dev/null "$log_file"
+    else
+        chown "$user_name:$user_name" "$log_file"
     fi
-
-    local work_dir="/home/dev/src"
-    if [[ ! -d "$work_dir" ]]; then
-        work_dir="$user_home"
-    fi
-
-    echo "Starting Antigravity daemon background loop for ${user_name} in ${work_dir}..."
-    (
-        while true; do
-            if [[ "$(id -u)" -eq 0 ]]; then
-                runuser -u "$user_name" -- env HOME="$user_home" USER="$user_name" \
-                    bash -c "cd '$work_dir' && exec agy remote-control serve" \
-                    >> "${agy_log_dir}/daemon.log" 2>&1 || true
-            else
-                (
-                    cd "$work_dir"
-                    exec agy remote-control serve
-                ) >> "${agy_log_dir}/daemon.log" 2>&1 || true
-            fi
-            sleep 15
-        done
-    ) &
-}
-
-start_agy_daemon
+done
 
 sshd -t
-exec /usr/sbin/sshd -D -e
+
+cat >/etc/supervisor/supervisord.conf <<EOF
+[unix_http_server]
+file=/run/supervisor.sock
+chmod=0770
+chown=root:${user_name}
+
+[supervisord]
+nodaemon=true
+user=root
+pidfile=/run/supervisord.pid
+logfile=/dev/stdout
+logfile_maxbytes=0
+
+[rpcinterface:supervisor]
+supervisor.rpcinterface_factory = supervisor.rpcinterface:make_main_rpcinterface
+
+[supervisorctl]
+serverurl=unix:///run/supervisor.sock
+
+[program:sshd]
+command=/usr/sbin/sshd -D -e
+priority=10
+autorestart=true
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+stderr_logfile=/dev/stderr
+stderr_logfile_maxbytes=0
+
+[program:agy]
+command=/usr/local/bin/devpod-agy-daemon
+user=${user_name}
+directory=${work_dir}
+priority=20
+autorestart=true
+startsecs=5
+startretries=10
+stopwaitsecs=15
+stopsignal=TERM
+environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",AGY_WORK_DIR="${work_dir}",AGY_UPDATE_ON_START="${agy_update_on_start}"
+stdout_logfile=${agy_log_dir}/daemon.log
+stdout_logfile_maxbytes=10MB
+stdout_logfile_backups=3
+redirect_stderr=true
+
+[program:agy-updater]
+command=/usr/local/bin/devpod-agy-updater
+user=${user_name}
+directory=${user_home}
+priority=30
+autorestart=unexpected
+exitcodes=0
+startsecs=0
+stopwaitsecs=5
+stopsignal=TERM
+environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",AGY_AUTO_UPDATE_ENABLED="${agy_auto_update_enabled}",AGY_AUTO_UPDATE_HOUR="${agy_auto_update_hour}",SUPERVISOR_CONF="/etc/supervisor/supervisord.conf",SUPERVISOR_SOCK="/run/supervisor.sock"
+stdout_logfile=${agy_log_dir}/updater.log
+stdout_logfile_maxbytes=2MB
+stdout_logfile_backups=2
+redirect_stderr=true
+EOF
+chmod 0644 /etc/supervisor/supervisord.conf
+
+exec /usr/bin/supervisord -n -c /etc/supervisor/supervisord.conf

@@ -39,6 +39,7 @@ RUN apt-get update \
         python3-pip \
         python3-venv \
         ripgrep \
+        supervisor \
         tmux \
         unzip \
         wget \
@@ -148,18 +149,13 @@ RUN set -eux; \
     cd /; \
     rm -rf "$dl_dir"
 
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash \
-    && if [ -f /root/.local/bin/agy ] && [ ! -e /usr/local/bin/agy ]; then \
-        install -m 0755 /root/.local/bin/agy /usr/local/bin/agy; \
-    fi \
-    && command -v agy \
-    && agy --version
-
 RUN npm install --global "@openai/codex@${CODEX_VERSION}" \
     && command -v codex \
     && codex --version \
     && codex app-server --help >/dev/null \
     && command -v bwrap \
+    && supervisord --version \
+    && command -v supervisorctl \
     && tmux -V \
     && kubectl version --client \
     && helm version --short \
@@ -178,7 +174,14 @@ RUN usermod --login dev --home /home/dev --move-home vscode \
     && chmod 0440 /etc/sudoers.d/dev
 
 COPY entrypoint.sh /usr/local/bin/devpod-entrypoint
-RUN chmod 0755 /usr/local/bin/devpod-entrypoint \
+COPY agy-daemon.sh /usr/local/bin/devpod-agy-daemon
+COPY agy-update.sh /usr/local/bin/devpod-agy-update
+COPY agy-updater.sh /usr/local/bin/devpod-agy-updater
+RUN chmod 0755 \
+        /usr/local/bin/devpod-entrypoint \
+        /usr/local/bin/devpod-agy-daemon \
+        /usr/local/bin/devpod-agy-update \
+        /usr/local/bin/devpod-agy-updater \
     && ln -s /usr/local/bin/devpod-entrypoint /usr/local/bin/devpod-bootstrap
 
 ENV PUBLIC_KEY_URL=https://github.com/dtavana.keys
