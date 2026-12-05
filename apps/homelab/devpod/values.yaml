@@ -6,9 +6,12 @@ controllers:
         image:
           repository: ghcr.io/dtavana/homelab-devpod
           # Must match ubuntu-24.04-<images/devpod/VERSION>.
-          tag: ubuntu-24.04-2026.12.03.1
+          tag: ubuntu-24.04-2026.12.04.1
           pullPolicy: Always
         env:
+          AGY_AUTO_UPDATE_ENABLED: "true"
+          AGY_AUTO_UPDATE_HOUR: "4"
+          AGY_UPDATE_ON_START: "true"
           CODEX_HOME: /home/dev/.codex
           DEFAULT_REPOSITORIES_JSON: >-
             [{"url":"https://github.com/dtavana/homelab.git","path":"/home/dev/src/homelab","ref":"main"}]
