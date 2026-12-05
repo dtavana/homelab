@@ -101,7 +101,7 @@ if [[ "$(basename "$0")" == "devpod-bootstrap" || "${1:-}" == "bootstrap" ]]; th
 fi
 
 chown "$user_name:$user_name" "$user_home"
-install -d -o "$user_name" -g "$user_name" -m 0755 "$local_bin"
+install -d -o "$user_name" -g "$user_name" -m 0755 "${user_home}/.local" "$local_bin"
 install -d -o "$user_name" -g "$user_name" -m 0700 "$ssh_dir"
 install -d -o "$user_name" -g "$user_name" -m 0700 "$codex_home"
 install -d -o "$user_name" -g "$user_name" -m 0700 "$gemini_home"
@@ -242,7 +242,7 @@ chown=root:${user_name}
 nodaemon=true
 user=root
 pidfile=/run/supervisord.pid
-logfile=/dev/stdout
+logfile=/dev/null
 logfile_maxbytes=0
 
 [rpcinterface:supervisor]
@@ -270,6 +270,8 @@ startsecs=5
 startretries=10
 stopwaitsecs=15
 stopsignal=TERM
+stopasgroup=true
+killasgroup=true
 environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",AGY_WORK_DIR="${work_dir}",AGY_UPDATE_ON_START="${agy_update_on_start}"
 stdout_logfile=${agy_log_dir}/daemon.log
 stdout_logfile_maxbytes=10MB
@@ -286,6 +288,8 @@ exitcodes=0
 startsecs=0
 stopwaitsecs=5
 stopsignal=TERM
+stopasgroup=true
+killasgroup=true
 environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",AGY_AUTO_UPDATE_ENABLED="${agy_auto_update_enabled}",AGY_AUTO_UPDATE_HOUR="${agy_auto_update_hour}",SUPERVISOR_CONF="/etc/supervisor/supervisord.conf",SUPERVISOR_SOCK="/run/supervisor.sock"
 stdout_logfile=${agy_log_dir}/updater.log
 stdout_logfile_maxbytes=2MB

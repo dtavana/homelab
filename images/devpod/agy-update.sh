@@ -62,6 +62,8 @@ export PATH="${local_bin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbi
 
 mkdir -p "$local_bin" "$(dirname "$lock_file")"
 
+before_inode="$(stat -L -c '%d:%i' "$agy_bin" 2>/dev/null || true)"
+
 (
     flock -w 180 9
     if [[ ! -x "$agy_bin" ]]; then
@@ -77,6 +79,8 @@ mkdir -p "$local_bin" "$(dirname "$lock_file")"
     fi
 ) 9>"$lock_file"
 
+after_inode="$(stat -L -c '%d:%i' "$agy_bin" 2>/dev/null || true)"
+
 if [[ "$no_restart" == "true" ]]; then
     exit 0
 fi
@@ -86,26 +90,42 @@ if ! command -v supervisorctl >/dev/null 2>&1 || [[ ! -S "$supervisor_sock" ]]; 
     exit 0
 fi
 
+find_agy_pid() {
+    local sup_pid="$1"
+    if [[ "$(cat "/proc/${sup_pid}/comm" 2>/dev/null || true)" == "agy" ]]; then
+        echo "$sup_pid"
+        return 0
+    fi
+    pgrep -P "$sup_pid" -x agy 2>/dev/null | head -n1 || true
+}
+
 daemon_pid="$(supervisorctl -c "$supervisor_conf" pid agy 2>/dev/null || echo 0)"
 daemon_pid="${daemon_pid//[[:space:]]/}"
 
+agy_pid=""
 restart_reason=""
 if [[ "$force_restart" == "true" ]]; then
     restart_reason="--force-restart requested"
 elif ! [[ "$daemon_pid" =~ ^[1-9][0-9]*$ ]]; then
     restart_reason="agy daemon is not running"
 else
-    target_inode="$(stat -L -c '%d:%i' "$agy_bin" 2>/dev/null || true)"
-    proc_inode="$(stat -L -c '%d:%i' "/proc/${daemon_pid}/exe" 2>/dev/null || true)"
-    proc_link="$(readlink "/proc/${daemon_pid}/exe" 2>/dev/null || true)"
-    if [[ -z "$proc_inode" || "$target_inode" != "$proc_inode" || "$proc_link" == *" (deleted)" ]]; then
-        restart_reason="running daemon binary differs from ${agy_bin}"
+    agy_pid="$(find_agy_pid "$daemon_pid")"
+    if [[ -n "$agy_pid" ]]; then
+        proc_inode="$(stat -L -c '%d:%i' "/proc/${agy_pid}/exe" 2>/dev/null || true)"
+        proc_link="$(readlink "/proc/${agy_pid}/exe" 2>/dev/null || true)"
+        if [[ -z "$proc_inode" || "$after_inode" != "$proc_inode" || "$proc_link" == *" (deleted)" ]]; then
+            restart_reason="running agy process (pid ${agy_pid}) differs from ${agy_bin}"
+        fi
+    elif [[ -n "$before_inode" && "$before_inode" != "$after_inode" ]]; then
+        restart_reason="agy binary updated while waiting for sign-in"
     fi
 fi
 
 if [[ -n "$restart_reason" ]]; then
     echo "$(date -Iseconds) Restarting agy daemon (${restart_reason})"
     supervisorctl -c "$supervisor_conf" restart agy
+elif [[ -n "$agy_pid" ]]; then
+    echo "$(date -Iseconds) Running agy daemon (pid ${agy_pid}) already matches ${agy_bin}; no restart needed"
 else
-    echo "$(date -Iseconds) Running agy daemon (pid ${daemon_pid}) already matches ${agy_bin}; no restart needed"
+    echo "$(date -Iseconds) agy daemon is waiting for sign-in and ${agy_bin} did not change; no restart needed"
 fi

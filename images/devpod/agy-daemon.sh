@@ -19,6 +19,16 @@ export AGY_CLI_DISABLE_AUTO_UPDATE="true"
 
 mkdir -p "$local_bin" "$(dirname "$lock_file")"
 
+child_pid=""
+cleanup() {
+    if [[ -n "$child_pid" ]]; then
+        kill -TERM "$child_pid" 2>/dev/null || true
+        wait "$child_pid" 2>/dev/null || true
+    fi
+    exit 0
+}
+trap cleanup TERM INT
+
 (
     flock -w 180 9
     if [[ ! -x "$agy_bin" ]]; then
@@ -45,4 +55,27 @@ fi
 version="$("$agy_bin" --version 2>/dev/null || echo unknown)"
 echo "$(date -Iseconds) Starting Antigravity daemon (${version}) in ${work_dir}"
 cd "$work_dir"
-exec "$agy_bin" remote-control serve
+
+notified_unauthenticated=false
+while true; do
+    "$agy_bin" remote-control serve &
+    child_pid=$!
+    rc=0
+    wait "$child_pid" || rc=$?
+    child_pid=""
+
+    if [[ "$rc" -eq 3 ]]; then
+        if [[ "$notified_unauthenticated" == "false" ]]; then
+            echo "$(date -Iseconds) Antigravity CLI is not signed in; run 'agy' to authenticate (rechecking every 30s)"
+            notified_unauthenticated=true
+        fi
+        sleep 30 &
+    else
+        notified_unauthenticated=false
+        echo "$(date -Iseconds) Antigravity daemon exited with code ${rc}; restarting in 15s" >&2
+        sleep 15 &
+    fi
+    child_pid=$!
+    wait "$child_pid" || true
+    child_pid=""
+done
