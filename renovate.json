@@ -13,6 +13,14 @@
       "separateMinorPatch": true
     },
     {
+      "description": "Pin and automerge personal-website image updates on every main push.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/dtavana/personal-website"],
+      "pinDigests": true,
+      "automerge": true,
+      "labels": ["renovate", "automerge"]
+    },
+    {
       "description": "Automerge low-risk container image updates after CI passes.",
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["digest", "patch"],

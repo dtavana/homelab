@@ -19,7 +19,7 @@ options = {
   target: DEFAULT_TARGET,
   port: 80,
   method: "http",
-  no_auth_hosts: ["hass.dtavana.dev"],
+  no_auth_hosts: ["hass.dtavana.dev", "dtavana.dev", "www.dtavana.dev"],
   exclude_hosts: ["pangolin.dtavana.dev"],
   dry_run: false
 }

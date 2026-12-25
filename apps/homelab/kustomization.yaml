@@ -17,3 +17,4 @@ resources:
   - ./homepage
   - ./kubernetes-mcp-server
   - ./devpod
+  - ./personal-website

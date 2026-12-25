@@ -4,7 +4,7 @@ global:
     fsGroup: 65534
     fsGroupChangePolicy: OnRootMismatch
   podAnnotations:
-    checksum/pangolin-blueprint: "235cdabf80f59e4d4ab74e2d153ece727f51216d29823bbf1a4dd034a7834f30"
+    checksum/pangolin-blueprint: "10b54a8435e0f476092ff7091ed596bb6330bae074a61296eac1d48263221717"
 newtInstances:
   - name: main-tunnel
     enabled: true
@@ -20,6 +20,16 @@ newtInstances:
     blueprintFile: "/etc/newt/blueprint.yaml"
     blueprintData: |-
       public-resources:
+        dtavana-dev:
+          name: Dtavana
+          protocol: http
+          full-domain: dtavana.dev
+          auth:
+            sso-enabled: false
+          targets:
+          - hostname: public-nginx.nginx-gateway-system.svc.cluster.local
+            port: 80
+            method: http
         hass-dtavana-dev:
           name: Hass
           protocol: http
@@ -36,6 +46,16 @@ newtInstances:
           full-domain: homepage.dtavana.dev
           auth:
             sso-enabled: true
+          targets:
+          - hostname: public-nginx.nginx-gateway-system.svc.cluster.local
+            port: 80
+            method: http
+        www-dtavana-dev:
+          name: Www
+          protocol: http
+          full-domain: www.dtavana.dev
+          auth:
+            sso-enabled: false
           targets:
           - hostname: public-nginx.nginx-gateway-system.svc.cluster.local
             port: 80
