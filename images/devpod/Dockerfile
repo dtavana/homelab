@@ -22,6 +22,8 @@ ARG AGE_VERSION=1.4.0
 ARG YQ_VERSION=4.45.1
 # renovate: datasource=github-releases depName=jj-vcs/jj extractVersion=^v(?<version>.*)$
 ARG JJ_VERSION=0.45.1
+# renovate: datasource=github-releases depName=twpayne/chezmoi extractVersion=^v(?<version>.*)$
+ARG CHEZMOI_VERSION=2.75.0
 
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
@@ -58,6 +60,7 @@ RUN set -eux; \
             age_arch=amd64; \
             yq_arch=amd64; \
             jj_arch=x86_64; \
+            chezmoi_arch=amd64; \
             ;; \
         arm64) \
             helm_arch=arm64; \
@@ -68,6 +71,7 @@ RUN set -eux; \
             age_arch=arm64; \
             yq_arch=arm64; \
             jj_arch=aarch64; \
+            chezmoi_arch=arm64; \
             ;; \
         *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
@@ -146,6 +150,16 @@ RUN set -eux; \
         "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-${jj_arch}-unknown-linux-musl.tar.gz" \
         | tar -xz -C "${dl_dir}/jj-release"; \
     install -m 0755 "${dl_dir}/jj-release/jj" /usr/local/bin/jj; \
+    mkdir -p "${dl_dir}/chezmoi-release"; \
+    curl --fail --silent --show-error --location \
+        "https://github.com/twpayne/chezmoi/releases/download/v${CHEZMOI_VERSION}/chezmoi_${CHEZMOI_VERSION}_linux_${chezmoi_arch}.tar.gz" \
+        --output "chezmoi_${CHEZMOI_VERSION}_linux_${chezmoi_arch}.tar.gz"; \
+    curl --fail --silent --show-error --location \
+        "https://github.com/twpayne/chezmoi/releases/download/v${CHEZMOI_VERSION}/chezmoi_${CHEZMOI_VERSION}_checksums.txt" \
+        | grep "  chezmoi_${CHEZMOI_VERSION}_linux_${chezmoi_arch}.tar.gz\$" \
+        | sha256sum -c -; \
+    tar -xzf "chezmoi_${CHEZMOI_VERSION}_linux_${chezmoi_arch}.tar.gz" -C "${dl_dir}/chezmoi-release"; \
+    install -m 0755 "${dl_dir}/chezmoi-release/chezmoi" /usr/local/bin/chezmoi; \
     cd /; \
     rm -rf "$dl_dir"
 
@@ -165,7 +179,8 @@ RUN npm install --global "@openai/codex@${CODEX_VERSION}" \
     && sops --version \
     && age --version \
     && yq --version \
-    && jj --version
+    && jj --version \
+    && chezmoi --version
 
 # Keep the existing SSH username and UID/GID used by the devpod deployment.
 RUN usermod --login dev --home /home/dev --move-home vscode \
@@ -177,11 +192,13 @@ COPY entrypoint.sh /usr/local/bin/devpod-entrypoint
 COPY agy-daemon.sh /usr/local/bin/devpod-agy-daemon
 COPY agy-update.sh /usr/local/bin/devpod-agy-update
 COPY agy-updater.sh /usr/local/bin/devpod-agy-updater
+COPY haki-sync.sh /usr/local/bin/devpod-haki-sync
 RUN chmod 0755 \
         /usr/local/bin/devpod-entrypoint \
         /usr/local/bin/devpod-agy-daemon \
         /usr/local/bin/devpod-agy-update \
         /usr/local/bin/devpod-agy-updater \
+        /usr/local/bin/devpod-haki-sync \
     && ln -s /usr/local/bin/devpod-entrypoint /usr/local/bin/devpod-bootstrap
 
 ENV PUBLIC_KEY_URL=https://github.com/dtavana.keys

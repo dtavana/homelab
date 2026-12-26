@@ -7,7 +7,7 @@ and image updates.
 
 The image is built from `mcr.microsoft.com/devcontainers/base:ubuntu-24.04` by
 the `Build devpod image` GitHub Actions workflow and published as
-`ghcr.io/dtavana/homelab-devpod`. The image includes Git, Jujutsu, Go,
+`ghcr.io/dtavana/homelab-devpod`. The image includes Git, Jujutsu, chezmoi, Go,
 Node.js, Python, Nano, ripgrep, fd, tmux, common build tools, Codex CLI,
 kubectl, Helm, Flux, Kustomize, GitHub CLI, SOPS, age, and yq. Packages are
 installed while the image is built instead of on every pod startup.
@@ -146,6 +146,26 @@ update checks are controlled by environment variables in
   `agy-updater` schedule loop.
 - `AGY_AUTO_UPDATE_HOUR` (default `"4"`): local hour (`0`–`23`, in `TZ`) for
   the daily `devpod-agy-update` check.
+
+### Dotfiles & Haki Sync
+
+`supervisord` also runs `haki-sync` (`/usr/local/bin/devpod-haki-sync`) on
+startup and every `HAKI_SYNC_INTERVAL_SECONDS` (default `1800`, 30 minutes) to
+keep `chezmoi` dotfiles (`DOTFILES_REPO`) and `haki` (`HAKI_DIR`) fast-forwarded
+without restarting the running `agy` daemon:
+
+- `HAKI_SYNC_ENABLED` (default `"true"`): enable or disable the periodic loop.
+- `HAKI_SYNC_INTERVAL_SECONDS` (default `"1800"`): seconds between sync cycles.
+- `DOTFILES_REPO`: `https://github.com/dtavana/dotfiles.git`
+- `HAKI_DIR`: `/home/dev/src/haki`
+
+Because `dtavana/haki` is private, perform a one-time GitHub login inside the
+pod if `haki` is not yet cloned:
+
+```sh
+gh auth login && gh auth setup-git
+jj git clone https://github.com/dtavana/haki.git ~/src/haki
+```
 
 ## Kubernetes access
 

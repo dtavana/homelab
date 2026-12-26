@@ -6,7 +6,7 @@ controllers:
         image:
           repository: ghcr.io/dtavana/homelab-devpod
           # Must match ubuntu-24.04-<images/devpod/VERSION>.
-          tag: ubuntu-24.04-2026.12.04.1
+          tag: ubuntu-24.04-2026.12.26.1
           pullPolicy: Always
         env:
           AGY_AUTO_UPDATE_ENABLED: "true"
@@ -15,6 +15,10 @@ controllers:
           CODEX_HOME: /home/dev/.codex
           DEFAULT_REPOSITORIES_JSON: >-
             [{"url":"https://github.com/dtavana/homelab.git","path":"/home/dev/src/homelab","ref":"main"}]
+          DOTFILES_REPO: https://github.com/dtavana/dotfiles.git
+          HAKI_DIR: /home/dev/src/haki
+          HAKI_SYNC_ENABLED: "true"
+          HAKI_SYNC_INTERVAL_SECONDS: "1800"
           HOME: /home/dev
           KUBECONFIG: /etc/devpod/kubeconfig
           TZ: America/New_York
