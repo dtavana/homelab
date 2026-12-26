@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: personal-website
-          image: ghcr.io/dtavana/personal-website:latest@sha256:7bbf41838b800bfbfca00f0e18184c45f49bf6fd6dabd8346d4c71a184768464
+          image: ghcr.io/dtavana/personal-website:latest@sha256:93dad6305307f51fdc8710119d9105d5dbe96289247bd7a5c7da29fcb4fa37ee
           imagePullPolicy: Always
           ports:
             - name: http
