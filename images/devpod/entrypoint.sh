@@ -23,6 +23,10 @@ tz_value="${TZ:-UTC}"
 agy_update_on_start="${AGY_UPDATE_ON_START:-true}"
 agy_auto_update_enabled="${AGY_AUTO_UPDATE_ENABLED:-true}"
 agy_auto_update_hour="${AGY_AUTO_UPDATE_HOUR:-4}"
+haki_sync_enabled="${HAKI_SYNC_ENABLED:-true}"
+haki_sync_interval_seconds="${HAKI_SYNC_INTERVAL_SECONDS:-1800}"
+dotfiles_repo="${DOTFILES_REPO:-https://github.com/dtavana/dotfiles.git}"
+haki_dir="${HAKI_DIR:-${user_home}/src/haki}"
 
 bootstrap_repositories() {
     local repositories_json="${DEFAULT_REPOSITORIES_JSON:-[]}"
@@ -222,7 +226,7 @@ if [[ ! -d "$work_dir" ]]; then
     work_dir="$user_home"
 fi
 
-for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log"; do
+for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log" "${agy_log_dir}/haki-sync.log"; do
     if [[ ! -e "$log_file" ]]; then
         install -o "$user_name" -g "$user_name" -m 0644 /dev/null "$log_file"
     else
@@ -292,6 +296,24 @@ stopasgroup=true
 killasgroup=true
 environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",AGY_AUTO_UPDATE_ENABLED="${agy_auto_update_enabled}",AGY_AUTO_UPDATE_HOUR="${agy_auto_update_hour}",SUPERVISOR_CONF="/etc/supervisor/supervisord.conf",SUPERVISOR_SOCK="/run/supervisor.sock"
 stdout_logfile=${agy_log_dir}/updater.log
+stdout_logfile_maxbytes=2MB
+stdout_logfile_backups=2
+redirect_stderr=true
+
+[program:haki-sync]
+command=/usr/local/bin/devpod-haki-sync
+user=${user_name}
+directory=${user_home}
+priority=35
+autorestart=unexpected
+exitcodes=0
+startsecs=0
+stopwaitsecs=5
+stopsignal=TERM
+stopasgroup=true
+killasgroup=true
+environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",HAKI_SYNC_ENABLED="${haki_sync_enabled}",HAKI_SYNC_INTERVAL_SECONDS="${haki_sync_interval_seconds}",DOTFILES_REPO="${dotfiles_repo}",HAKI_DIR="${haki_dir}"
+stdout_logfile=${agy_log_dir}/haki-sync.log
 stdout_logfile_maxbytes=2MB
 stdout_logfile_backups=2
 redirect_stderr=true
