@@ -3,3 +3,12 @@ kind: Kustomization
 resources:
   - ../../base/postgres
   - printqueue-role-secret.sops.yaml
+patches:
+  - target:
+      kind: Secret
+      name: printqueue-pg-role
+    patch: |-
+      - op: add
+        path: /metadata/labels
+        value:
+          cnpg.io/reload: "true"
