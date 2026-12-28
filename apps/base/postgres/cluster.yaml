@@ -9,6 +9,13 @@ spec:
     initdb:
       database: app
       owner: app
+  managed:
+    roles:
+      - name: printqueue
+        ensure: present
+        login: true
+        passwordSecret:
+          name: printqueue-pg-role
   storage:
     storageClass: longhorn
     size: 20Gi

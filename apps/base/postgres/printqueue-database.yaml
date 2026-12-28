@@ -1,0 +1,14 @@
+# Ensure the `printqueue` role exists on homelab-postgres (e.g. via
+# spec.managed.roles in cluster.yaml) before reconciling this Database resource.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: printqueue
+  namespace: postgres-system
+  labels:
+    app.kubernetes.io/name: printqueue
+spec:
+  name: printqueue
+  owner: printqueue
+  cluster:
+    name: homelab-postgres

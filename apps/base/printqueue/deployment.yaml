@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: printqueue
+  namespace: printqueue-system
+  labels:
+    app.kubernetes.io/name: printqueue
+spec:
+  replicas: 1
+  strategy:
+    # Stateless pod backed by homelab-postgres (CNPG) + shared Garage S3
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: printqueue
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: printqueue
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: printqueue
+          image: ghcr.io/dtavana/3d-print-queue:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PORT
+              value: "8080"
+            - name: FRONTEND_DIR
+              value: "/app/frontend/dist"
+            - name: PUBLIC_BASE_URL
+              value: "https://prints.dtavana.dev"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: printqueue-secrets
+                  key: DATABASE_URL
+            - name: SIGNING_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: printqueue-secrets
+                  key: SIGNING_SECRET
+            - name: S3_ENDPOINT
+              value: "http://garage.garage-system.svc.cluster.local:3900"
+            - name: S3_BUCKET
+              value: "printqueue"
+            - name: S3_REGION
+              value: "garage"
+            - name: S3_FORCE_PATH_STYLE
+              value: "true"
+            - name: S3_ALLOW_HTTP
+              value: "true"
+            - name: S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: printqueue-secrets
+                  key: S3_ACCESS_KEY_ID
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: printqueue-secrets
+                  key: S3_SECRET_ACCESS_KEY
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi

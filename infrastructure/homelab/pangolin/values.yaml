@@ -4,7 +4,7 @@ global:
     fsGroup: 65534
     fsGroupChangePolicy: OnRootMismatch
   podAnnotations:
-    checksum/pangolin-blueprint: "10b54a8435e0f476092ff7091ed596bb6330bae074a61296eac1d48263221717"
+    checksum/pangolin-blueprint: "46ceccaf0c1d42223882dd448d4cca7341f2b1315c09c013cdaa25f44e599dd5"
 newtInstances:
   - name: main-tunnel
     enabled: true
@@ -44,6 +44,16 @@ newtInstances:
           name: Homepage
           protocol: http
           full-domain: homepage.dtavana.dev
+          auth:
+            sso-enabled: true
+          targets:
+          - hostname: public-nginx.nginx-gateway-system.svc.cluster.local
+            port: 80
+            method: http
+        prints-dtavana-dev:
+          name: Prints
+          protocol: http
+          full-domain: prints.dtavana.dev
           auth:
             sso-enabled: true
           targets:
