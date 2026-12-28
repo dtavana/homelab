@@ -3,4 +3,4 @@ kind: Kustomization
 resources:
   - ../../base/garage
   # Once secret.sops.yaml is encrypted with sops -e -i, uncomment:
-  # - secret.sops.yaml
+  - secret.sops.yaml

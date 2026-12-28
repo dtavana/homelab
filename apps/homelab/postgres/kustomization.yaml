@@ -3,4 +3,4 @@ kind: Kustomization
 resources:
   - ../../base/postgres
   # Once printqueue-role-secret.sops.yaml is encrypted with sops -e -i, uncomment:
-  # - printqueue-role-secret.sops.yaml
+  - printqueue-role-secret.sops.yaml
