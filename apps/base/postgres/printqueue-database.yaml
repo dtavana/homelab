@@ -1,0 +1,12 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: printqueue
+  namespace: postgres-system
+  labels:
+    app.kubernetes.io/name: printqueue
+spec:
+  name: printqueue
+  owner: printqueue
+  cluster:
+    name: homelab-postgres

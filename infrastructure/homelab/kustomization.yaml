@@ -12,3 +12,4 @@ resources:
   - ./cloudnative-pg
   - ./mqtt-broker
   - ./monitoring
+  - ./garage

@@ -18,3 +18,4 @@ resources:
   - ./kubernetes-mcp-server
   - ./devpod
   - ./personal-website
+  - ./printqueue
