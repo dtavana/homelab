@@ -38,6 +38,16 @@ issue_teamwork_pr_feedback_enabled="${ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED:-true}"
 issue_teamwork_pr_debounce_seconds="${ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS:-45}"
 issue_teamwork_pr_conflict_resolve_enabled="${ISSUE_TEAMWORK_PR_CONFLICT_RESOLVE_ENABLED:-true}"
 issue_teamwork_pr_conflict_debounce_seconds="${ISSUE_TEAMWORK_PR_CONFLICT_DEBOUNCE_SECONDS:-60}"
+pr_previews_enabled="${PR_PREVIEWS_ENABLED:-true}"
+pr_previews_interval_seconds="${PR_PREVIEWS_INTERVAL_SECONDS:-300}"
+pr_previews_startup_delay_seconds="${PR_PREVIEWS_STARTUP_DELAY_SECONDS:-30}"
+pr_previews_repo="${PR_PREVIEWS_REPO:-dtavana/3d-print-queue}"
+pr_previews_namespace="${PR_PREVIEWS_NAMESPACE:-printqueue-previews-system}"
+pr_previews_image_repo="${PR_PREVIEWS_IMAGE_REPO:-ghcr.io/dtavana/3d-print-queue}"
+pr_previews_domain_suffix="${PR_PREVIEWS_DOMAIN_SUFFIX:-internal.dtavana.dev}"
+pr_previews_host_prefix="${PR_PREVIEWS_HOST_PREFIX:-prints-pr-}"
+pr_previews_max_active="${PR_PREVIEWS_MAX_ACTIVE:-8}"
+pr_previews_wait_timeout_seconds="${PR_PREVIEWS_WAIT_TIMEOUT_SECONDS:-180}"
 
 bootstrap_repositories() {
     local repositories_json="${DEFAULT_REPOSITORIES_JSON:-[]}"
@@ -237,7 +247,7 @@ if [[ ! -d "$work_dir" ]]; then
     work_dir="$user_home"
 fi
 
-for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log" "${agy_log_dir}/haki-sync.log" "${agy_log_dir}/issue-teamwork.log"; do
+for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log" "${agy_log_dir}/haki-sync.log" "${agy_log_dir}/issue-teamwork.log" "${agy_log_dir}/pr-previews.log"; do
     if [[ ! -e "$log_file" ]]; then
         install -o "$user_name" -g "$user_name" -m 0644 /dev/null "$log_file"
     else
@@ -343,6 +353,24 @@ stopasgroup=true
 killasgroup=true
 environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",HAKI_DIR="${haki_dir}",ISSUE_TEAMWORK_ENABLED="${issue_teamwork_enabled}",ISSUE_TEAMWORK_INTERVAL_SECONDS="${issue_teamwork_interval_seconds}",ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS="${issue_teamwork_startup_delay_seconds}",ISSUE_TEAMWORK_REPO="${issue_teamwork_repo}",ISSUE_TEAMWORK_REPO_DIR="${issue_teamwork_repo_dir}",ISSUE_TEAMWORK_PROJECT_ID="${issue_teamwork_project_id}",ISSUE_TEAMWORK_MAX_CONCURRENCY="${issue_teamwork_max_concurrency}",ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED="${issue_teamwork_pr_feedback_enabled}",ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS="${issue_teamwork_pr_debounce_seconds}",ISSUE_TEAMWORK_PR_CONFLICT_RESOLVE_ENABLED="${issue_teamwork_pr_conflict_resolve_enabled}",ISSUE_TEAMWORK_PR_CONFLICT_DEBOUNCE_SECONDS="${issue_teamwork_pr_conflict_debounce_seconds}"
 stdout_logfile=${agy_log_dir}/issue-teamwork.log
+stdout_logfile_maxbytes=5MB
+stdout_logfile_backups=3
+redirect_stderr=true
+
+[program:pr-previews]
+command=/usr/local/bin/devpod-pr-previews
+user=${user_name}
+directory=${user_home}
+priority=45
+autorestart=unexpected
+exitcodes=0
+startsecs=0
+stopwaitsecs=15
+stopsignal=TERM
+stopasgroup=true
+killasgroup=true
+environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",PR_PREVIEWS_ENABLED="${pr_previews_enabled}",PR_PREVIEWS_INTERVAL_SECONDS="${pr_previews_interval_seconds}",PR_PREVIEWS_STARTUP_DELAY_SECONDS="${pr_previews_startup_delay_seconds}",PR_PREVIEWS_REPO="${pr_previews_repo}",PR_PREVIEWS_NAMESPACE="${pr_previews_namespace}",PR_PREVIEWS_IMAGE_REPO="${pr_previews_image_repo}",PR_PREVIEWS_DOMAIN_SUFFIX="${pr_previews_domain_suffix}",PR_PREVIEWS_HOST_PREFIX="${pr_previews_host_prefix}",PR_PREVIEWS_MAX_ACTIVE="${pr_previews_max_active}",PR_PREVIEWS_WAIT_TIMEOUT_SECONDS="${pr_previews_wait_timeout_seconds}"
+stdout_logfile=${agy_log_dir}/pr-previews.log
 stdout_logfile_maxbytes=5MB
 stdout_logfile_backups=3
 redirect_stderr=true
