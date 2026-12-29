@@ -192,12 +192,19 @@ that carry the `agent-iterate` label for unaddressed human review comments
 conversation following `${HAKI_DIR}/skills/issue-teamwork/pr-feedback-prompt.md`.
 All agent comments append hidden HTML markers (`<!-- agent:issue-teamwork -->`
 and `<!-- agent:issue-teamwork:addressed-through=<ts> -->` / `failed-at=<ts>`)
-so single-account GitHub authorship never triggers self-loops. Human replies on
-`needs-clarification` issues automatically requeue `needs-clarification` →
-`agent-ready` after the same debounce window. When a worker exits (including
-exit `0` on `--print-timeout`), the runner cleans up any orphaned child
-processes matching that worker's scratch path and recovers stuck `in-progress`
-issues (or missing `addressed-through` PR watermarks) automatically.
+so single-account GitHub authorship never triggers self-loops. When those same
+open non-draft PRs report `mergeable == false` (`dirty`) and have no pending
+human feedback, the runner also checks the live base-branch tip commit, waits
+for `ISSUE_TEAMWORK_PR_CONFLICT_DEBOUNCE_SECONDS`, and spawns a conflict
+resolution conversation following
+`${HAKI_DIR}/skills/issue-teamwork/pr-rebase-prompt.md` (deduplicated with
+`rebased-onto=<base_sha>:<head_sha>` / `failed-rebase=<base_sha>:<head_sha>`
+markers until either branch moves). Human replies on `needs-clarification`
+issues automatically requeue `needs-clarification` → `agent-ready` after the
+feedback debounce window. When a worker exits (including exit `0` on
+`--print-timeout`), the runner cleans up any orphaned child processes matching
+that worker's scratch path and recovers stuck `in-progress` issues (or missing
+`addressed-through` / `rebased-onto` PR watermarks) automatically.
 
 ```sh
 supervisorctl status issue-teamwork
@@ -216,6 +223,8 @@ Controlled by environment variables in `apps/homelab/devpod/values.yaml`:
 - `ISSUE_TEAMWORK_MAX_CONCURRENCY` (default `"2"`): max parallel issue and PR workers combined.
 - `ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED` (default `"true"`): iterate on unaddressed human PR review comments.
 - `ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS` (default `"45"`): seconds to wait after the latest human comment or clarification reply before dispatching.
+- `ISSUE_TEAMWORK_PR_CONFLICT_RESOLVE_ENABLED` (default `"true"`): automatically rebase and resolve merge conflicts on open non-draft `issue-*` or `agent-iterate` PRs.
+- `ISSUE_TEAMWORK_PR_CONFLICT_DEBOUNCE_SECONDS` (default `"60"`): seconds to wait after the base branch advances before dispatching conflict resolution.
 
 ## Kubernetes access
 
