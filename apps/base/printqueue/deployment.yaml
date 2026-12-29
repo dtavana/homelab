@@ -25,7 +25,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: printqueue
-          image: ghcr.io/dtavana/3d-print-queue:latest@sha256:a30e6f087965aa448af6cc48bb5f04d47d04f824c94262102ae741e1979a8069
+          image: ghcr.io/dtavana/3d-print-queue:latest@sha256:e549a408301387a919ea7d8e86c12f0039bbbc0f2e86859fb1d8dd2ecb90a21c
           imagePullPolicy: Always
           ports:
             - name: http
