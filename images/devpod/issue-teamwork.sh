@@ -1,27 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Self-contained supervised runner for autonomous GitHub issue-to-PR teamwork.
-# Performs a zero-token gh pre-check every poll interval and spawns one separate
-# top-level `agy` conversation per eligible `agent-ready` issue up to max_concurrency.
-
-if [[ "${ISSUE_TEAMWORK_ENABLED:-true}" != "true" ]]; then
-    echo "$(date -Iseconds) Autonomous issue-teamwork disabled (ISSUE_TEAMWORK_ENABLED=${ISSUE_TEAMWORK_ENABLED:-})"
-    exit 0
-fi
+# Self-contained supervised runner for autonomous GitHub issue-to-PR teamwork
+# and PR review-comment iteration. Performs zero-token gh pre-checks every poll
+# interval and spawns one separate top-level `agy` conversation per eligible
+# `agent-ready` issue or PR with unaddressed human review comments, up to
+# max_concurrency.
 
 interval_seconds="${ISSUE_TEAMWORK_INTERVAL_SECONDS:-300}"
-if ! [[ "$interval_seconds" =~ ^[0-9]+$ ]] || (( 10#$interval_seconds < 60 )); then
-    echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_INTERVAL_SECONDS=${interval_seconds}; expected integer >= 60" >&2
-    exit 1
-fi
-
 startup_delay_seconds="${ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS:-30}"
-if ! [[ "$startup_delay_seconds" =~ ^[0-9]+$ ]]; then
-    echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS=${startup_delay_seconds}; expected integer >= 0" >&2
-    exit 1
-fi
-
 repo="${ISSUE_TEAMWORK_REPO:-dtavana/3d-print-queue}"
 repo_dir="${ISSUE_TEAMWORK_REPO_DIR:-${HOME}/src/3d-print-queue}"
 project_id="${ISSUE_TEAMWORK_PROJECT_ID:-43afc471-ab1b-4147-9c17-124614e5caf4}"
@@ -30,24 +17,38 @@ print_timeout="${ISSUE_TEAMWORK_PRINT_TIMEOUT:-45m}"
 gemini_home="${GEMINI_HOME:-${HOME}/.gemini}"
 haki_dir="${HAKI_DIR:-${HOME}/src/haki}"
 skill_path="${ISSUE_TEAMWORK_SKILL_PATH:-${haki_dir}/skills/issue-teamwork/SKILL.md}"
+pr_feedback_enabled="${ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED:-true}"
+pr_debounce_seconds="${ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS:-45}"
+pr_feedback_prompt_path="${ISSUE_TEAMWORK_PR_FEEDBACK_PROMPT_PATH:-${haki_dir}/skills/issue-teamwork/pr-feedback-prompt.md}"
 gh_bin="${GH_BIN:-/usr/local/bin/gh}"
 agy_bin="${AGY_BIN:-${HOME}/.local/bin/agy}"
 lock_file="${ISSUE_TEAMWORK_LOCK_FILE:-/tmp/issue-teamwork-daemon.lock}"
 lock_dir="${ISSUE_TEAMWORK_LOCK_DIR:-/tmp/issue-teamwork-locks}"
 
-once=0
-if [[ "${1:-}" == "--once" ]]; then
-    once=1
-fi
+child_pid=""
+declare -a worker_pids=()
+
+# Shared jq helpers for single-account GitHub workflows (human and agent share
+# the same login, so filtering relies on markers, legacy prefixes, bot flags,
+# and non-empty bodies).
+read -r -d '' jq_feedback_defs <<'JQ' || true
+def is_bot:
+    ((.user.type // "") == "Bot") or ((.user.login // "") | endswith("[bot]"));
+def trimmed_body:
+    (.body // "") | gsub("^\\s+|\\s+$"; "");
+def is_agent_body:
+    contains("<!-- agent:issue-teamwork")
+    or startswith("Starting work on #")
+    or startswith("Automated run exited unexpectedly")
+    or startswith("Automated run ended")
+    or contains("[Open conversation in Antigravity](https://antigravity.google.com/");
+def is_human_feedback:
+    (is_bot | not) and ((trimmed_body | length) > 0) and ((trimmed_body | is_agent_body) | not);
+JQ
 
 log() {
     printf '[%s] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*"
 }
-
-mkdir -p "$lock_dir"
-
-child_pid=""
-declare -a worker_pids=()
 
 cleanup() {
     if [[ -n "$child_pid" ]]; then
@@ -62,7 +63,6 @@ cleanup() {
     done
     exit 0
 }
-trap cleanup TERM INT
 
 sleep_interruptible() {
     sleep "$1" 9>&- &
@@ -87,17 +87,28 @@ reap_workers() {
     worker_pids=("${alive[@]:-}")
 }
 
-count_active_locks() {
+count_active_locks_matching() {
+    local prefix="$1"
     local count=0
     local lf
     shopt -s nullglob
-    for lf in "${lock_dir}"/issue-*.lock; do
+    for lf in "${lock_dir}/${prefix}"-*.lock; do
         if ! flock -n "$lf" true 2>/dev/null; then
             count=$((count + 1))
         fi
     done
     shopt -u nullglob
     printf '%d\n' "$count"
+}
+
+cleanup_worker_orphans() {
+    local scratch_prefix="$1"
+    if command -v pgrep >/dev/null 2>&1 && pgrep -f "$scratch_prefix" >/dev/null 2>&1; then
+        log "cleaning up orphaned child processes matching ${scratch_prefix}"
+        pkill -TERM -f "$scratch_prefix" 2>/dev/null || true
+        sleep 1
+        pkill -KILL -f "$scratch_prefix" 2>/dev/null || true
+    fi
 }
 
 resolve_conv_url_base() {
@@ -125,6 +136,118 @@ issue_has_open_pr() {
     ' >/dev/null <<<"$prs_json"
 }
 
+# Pure helper: analyze three GitHub REST JSON arrays for a PR (issue comments,
+# inline review comments, reviews) and emit:
+#   {"watermark":"<iso-or-empty>","unaddressed_count":<n>,"latest_human_ts":"<iso-or-empty>"}
+analyze_pr_feedback() {
+    local issue_comments_json="${1:-[]}"
+    local review_comments_json="${2:-[]}"
+    local reviews_json="${3:-[]}"
+    printf '%s\n%s\n%s\n' "$issue_comments_json" "$review_comments_json" "$reviews_json" | jq -s -c "
+        ${jq_feedback_defs}
+        .[0] as \$issue_comments
+        | .[1] as \$review_comments
+        | .[2] as \$reviews
+        | ([
+            \$issue_comments[]?
+            | (.body // \"\")
+            | scan(\"<!-- agent:issue-teamwork:(?:addressed-through|failed-at)=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z) -->\")
+            | .[0]
+          ] | if length > 0 then max else \"\" end) as \$watermark
+        | ([
+            (\$issue_comments[]? | . + {ts: (.created_at // \"\")}),
+            (\$review_comments[]? | . + {ts: (.created_at // \"\")}),
+            (\$reviews[]? | select((.state // \"\") != \"PENDING\") | . + {ts: (.submitted_at // \"\")})
+          ]
+          | map(select((.ts | length) > 0 and is_human_feedback and (\$watermark == \"\" or .ts > \$watermark)))
+        ) as \$unaddressed
+        | {
+            watermark: \$watermark,
+            unaddressed_count: (\$unaddressed | length),
+            latest_human_ts: (\$unaddressed | map(.ts) | if length > 0 then max else \"\" end)
+          }
+    "
+}
+
+# Pure helper: return the created_at timestamp of the latest non-empty comment
+# on an issue if (and only if) it is human feedback (non-bot, non-agent).
+clarification_latest_human_ts() {
+    local issue_comments_json="${1:-[]}"
+    printf '%s\n' "$issue_comments_json" | jq -r "
+        ${jq_feedback_defs}
+        map(select(((.created_at // \"\") | length) > 0 and ((trimmed_body | length) > 0)))
+        | sort_by(.created_at)
+        | last // null
+        | if . != null and is_human_feedback then .created_at else \"\" end
+    "
+}
+
+fetch_paginated_json() {
+    local endpoint="$1"
+    "$gh_bin" api "$endpoint" --paginate 2>/dev/null | jq -s 'add // []'
+}
+
+requeue_answered_clarifications() {
+    local prs_json="$1"
+    local clarification_json
+    if ! clarification_json="$("$gh_bin" issue list -R "$repo" --state open --label needs-clarification --limit 30 --json number,title,labels 2>&1)"; then
+        log "error querying needs-clarification issues for ${repo}: ${clarification_json}"
+        return 0
+    fi
+
+    local count
+    count="$(jq 'length' <<<"$clarification_json")"
+    if [[ "$count" -eq 0 ]]; then
+        return 0
+    fi
+
+    local now_epoch requeued=0
+    now_epoch="$(date -u +%s)"
+    while IFS=$'\t' read -r num has_ready has_in_progress; do
+        [[ -z "$num" ]] && continue
+        if [[ "$has_ready" == "true" || "$has_in_progress" == "true" ]]; then
+            continue
+        fi
+        if issue_has_open_pr "$num" "$prs_json"; then
+            continue
+        fi
+        if ! flock -n "${lock_dir}/issue-${num}.lock" true 2>/dev/null; then
+            continue
+        fi
+
+        local comments_json latest_human_ts latest_epoch age_seconds
+        if ! comments_json="$(fetch_paginated_json "repos/${repo}/issues/${num}/comments")"; then
+            log "issue #${num}: failed to fetch comments for clarification check; skipping"
+            continue
+        fi
+        latest_human_ts="$(clarification_latest_human_ts "$comments_json")"
+        if [[ -z "$latest_human_ts" ]]; then
+            continue
+        fi
+        if ! latest_epoch="$(date -u -d "$latest_human_ts" +%s 2>/dev/null)"; then
+            log "issue #${num}: unable to parse comment timestamp ${latest_human_ts}; skipping"
+            continue
+        fi
+        age_seconds=$(( now_epoch - latest_epoch ))
+        if (( age_seconds < 10#$pr_debounce_seconds )); then
+            log "issue #${num}: clarification reply at ${latest_human_ts} debouncing (${age_seconds}s/${pr_debounce_seconds}s)"
+            continue
+        fi
+
+        if "$gh_bin" issue edit "$num" -R "$repo" --remove-label needs-clarification --add-label agent-ready >/dev/null 2>&1; then
+            log "issue #${num}: requeued needs-clarification -> agent-ready after human reply (${latest_human_ts})"
+            requeued=$((requeued + 1))
+        else
+            log "issue #${num}: failed to requeue needs-clarification -> agent-ready"
+        fi
+    done < <(jq -r 'sort_by(.number)[] | [.number, ((.labels | map(.name) | index("agent-ready")) != null | tostring), ((.labels | map(.name) | index("in-progress")) != null | tostring)] | @tsv' <<<"$clarification_json")
+
+    if (( requeued > 0 )); then
+        # Brief pause so GitHub's label search index reflects newly added agent-ready.
+        sleep 2
+    fi
+}
+
 build_issue_prompt() {
     local num="$1"
     local title="$2"
@@ -146,15 +269,52 @@ Required steps:
    - title: "Issue #${num}: ${title}"
    - tags: ["issue-teamwork"]
 2. ${link_instructions}
-3. Immediately post the mandatory "Starting work" comment on #${num} using ${gh_bin} (the issue is already labeled \`in-progress\`), including the clickable Antigravity link so the reviewer can watch progress live.
-4. Execute the 5-stage tiered multi-subagent pipeline strictly for #${num}:
+3. End **every** GitHub comment you post with \`<!-- agent:issue-teamwork -->\` on its own last line so single-account automation never confuses agent posts with human replies.
+4. Immediately post the mandatory "Starting work" comment on #${num} using ${gh_bin} (the issue is already labeled \`in-progress\`), including the clickable Antigravity link so the reviewer can watch progress live.
+5. Execute the 5-stage tiered multi-subagent pipeline strictly for #${num}:
    - Stage 1: Triage & Architect (Model: pro, Workspace: inherit) -> questions.md or brief.md.
-     If NEEDS_CLARIFICATION: post numbered questions + clickable Antigravity link on #${num}, swap labels (remove agent-ready & in-progress, add needs-clarification), and stop.
-   - Stage 2: Implementer (Model: flash, Workspace: share) -> isolated from main@origin, run AGENTS.md quality gates, write report.md.
-   - Stage 3: Visual QA / Screenshotter (Model: flash, conditional on frontend/** changes) -> mocked Playwright PNGs with placeholder data only.
+     If NEEDS_CLARIFICATION: post numbered questions + clickable Antigravity link + \`<!-- agent:issue-teamwork -->\` on #${num}, swap labels (remove agent-ready & in-progress, add needs-clarification), and stop.
+   - Stage 2: Implementer (Model: flash) -> isolated from main@origin. For JJ_Git repos where \`Workspace: "share"\` is unsupported, check \`jj --no-pager workspace list\` (forgetting any stale \`issue-${num}-ws\` and removing \`/tmp/issue-teamwork/issue-${num}/ws\` first), run \`jj --no-pager git fetch\` and \`jj --no-pager workspace add --name issue-${num}-ws -r main@origin /tmp/issue-teamwork/issue-${num}/ws\` as separate commands, and pass that workspace path with \`Workspace: "inherit"\`. Run AGENTS.md quality gates and write report.md.
+   - Stage 3: Visual QA / Screenshotter (Model: flash, conditional on frontend/** changes) -> mocked Playwright PNGs with placeholder data only. Launch Vite directly (never \`npx\`), detached with process-group teardown, and bound capture with \`timeout 180\`.
    - Stage 4: Verifier & Red-Teamer (Model: pro, read-only) -> inspect diff, security/edge cases, and every PNG via read_file.
-   - Stage 5: Fix Loop (flash r1-r2, escalate to pro r3) -> on PASS upload PNGs to pr-assets, push issue-${num}-<slug>, open PR with \`Closes #${num}\` + clickable Antigravity link, watch CI, swap in-progress -> in-review. If stuck after 3 rounds, post blocker + clickable Antigravity link and swap in-progress -> needs-clarification.
-5. Never touch ${repo_dir}'s primary active working copy (@).
+   - Stage 5: Fix Loop (flash r1-r2, escalate to pro r3) -> on PASS upload PNGs to pr-assets, push issue-${num}-<slug>, open PR with \`Closes #${num}\` + clickable Antigravity link, watch CI, swap in-progress -> in-review. If stuck after 3 rounds, post blocker + clickable Antigravity link + \`<!-- agent:issue-teamwork -->\` and swap in-progress -> needs-clarification.
+6. Never touch ${repo_dir}'s primary active working copy (@).
+EOF
+}
+
+build_pr_feedback_prompt() {
+    local pr_num="$1"
+    local title="$2"
+    local head_ref="$3"
+    local prev_watermark="$4"
+    local target_ts="$5"
+    local conv_url_base="$6"
+    local link_instructions
+    if [[ -n "$conv_url_base" ]]; then
+        link_instructions="Format every conversation link as: [Open conversation in Antigravity](${conv_url_base}\$ANTIGRAVITY_CONVERSATION_ID) (never bare conversation://)."
+    else
+        link_instructions="Format every conversation link as: [Open Antigravity](https://antigravity.google.com) (\`\$ANTIGRAVITY_CONVERSATION_ID\`) (never bare conversation://)."
+    fi
+
+    cat <<EOF
+You are running in **PR review-feedback mode** following ${pr_feedback_prompt_path} and ${skill_path} (plus sibling templates implementer-prompt.md, visual-qa-prompt.md, verifier-prompt.md) for pull request #${pr_num} (branch \`${head_ref}\`) in ${repo} at ${repo_dir}.
+
+PR title: ${title}
+Previous watermark: ${prev_watermark:-<none>}
+Target timestamp: ${target_ts}
+Scratch directory: /tmp/issue-teamwork/pr-${pr_num}/
+gh binary: ${gh_bin}
+
+Required steps:
+1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
+   - title: "PR #${pr_num}: review feedback (${title})"
+   - tags: ["issue-teamwork", "pr-feedback"]
+2. ${link_instructions}
+3. Post a brief "Addressing review feedback" PR comment with the clickable Antigravity link ending with \`<!-- agent:issue-teamwork -->\` (do NOT emit \`addressed-through\` yet).
+4. Collect and filter unaddressed human review feedback with timestamp \`> prev_watermark\` and \`<= ${target_ts}\` from all three REST feeds (issue comments, inline review comments, non-PENDING reviews), evaluate technically against the codebase, implement valid fixes in isolated \`jj\` workspace \`pr-${pr_num}-ws\` at \`/tmp/issue-teamwork/pr-${pr_num}/ws\` rooted at \`${head_ref}@origin\`, run quality gates (and Stage 3 Visual QA if \`frontend/**\` changed), verify with Stage 4 Verifier (\`pro\`), push \`${head_ref}\`, watch CI, and reply inline to each addressed diff thread (ending with \`<!-- agent:issue-teamwork -->\`).
+5. Post one final top-level PR summary comment with the clickable Antigravity link and ending on its own last line with:
+   \`<!-- agent:issue-teamwork:addressed-through=${target_ts} -->\`
+6. Forget \`pr-${pr_num}-ws\`, remove \`/tmp/issue-teamwork/pr-${pr_num}/\`, and never touch ${repo_dir}'s primary active working copy (@).
 EOF
 }
 
@@ -174,34 +334,96 @@ run_issue_worker() {
     fi
 
     log "issue #${num}: spawning top-level agy conversation (${title})"
+    local rc=0
     if (
         cd "$repo_dir"
         "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
     ); then
-        log "issue #${num}: agy conversation completed successfully"
+        log "issue #${num}: agy conversation completed (exit 0)"
     else
-        local rc=$?
+        rc=$?
         log "issue #${num}: agy conversation exited with status ${rc}"
-        # Crash/timeout safety: avoid leaving an orphaned in-progress label with no PR.
-        local labels_json open_prs_json
-        labels_json="$("$gh_bin" issue view "$num" -R "$repo" --json labels --jq '[.labels[].name]' 2>/dev/null || echo '[]')"
-        open_prs_json="$("$gh_bin" pr list -R "$repo" --state open --limit 50 --json number,title,body,headRefName 2>/dev/null || echo '[]')"
-        if jq -e 'index("in-progress") != null' >/dev/null <<<"$labels_json" && ! issue_has_open_pr "$num" "$open_prs_json"; then
-            local fallback_link="[Open Antigravity](https://antigravity.google.com)"
-            "$gh_bin" issue comment "$num" -R "$repo" --body "Automated run exited unexpectedly (status \`${rc}\`) before opening a PR. Moved to \`needs-clarification\`; re-add \`agent-ready\` to retry.
+    fi
 
-${fallback_link}" >/dev/null 2>&1 || true
-            "$gh_bin" issue edit "$num" -R "$repo" --remove-label in-progress --add-label needs-clarification >/dev/null 2>&1 || true
+    cleanup_worker_orphans "/tmp/issue-teamwork/issue-${num}/"
+
+    # Unconditional safety check: `agy --print-timeout` exits with status 0, so
+    # check for an orphaned `in-progress` label with no open PR regardless of rc.
+    local labels_json open_prs_json
+    labels_json="$("$gh_bin" issue view "$num" -R "$repo" --json labels --jq '[.labels[].name]' 2>/dev/null || echo '[]')"
+    open_prs_json="$("$gh_bin" pr list -R "$repo" --state open --limit 50 --json number,title,body,headRefName 2>/dev/null || echo '[]')"
+    if jq -e 'index("in-progress") != null' >/dev/null <<<"$labels_json" && ! issue_has_open_pr "$num" "$open_prs_json"; then
+        local fallback_link="[Open Antigravity](https://antigravity.google.com)"
+        local comment_body
+        if (( rc == 0 )); then
+            log "issue #${num}: agy exited 0 while still in-progress with no open PR (likely --print-timeout ${print_timeout}); moving to needs-clarification"
+            comment_body="Automated run ended (likely hit \`--print-timeout ${print_timeout}\`) before opening a PR. Moved to \`needs-clarification\`; reply or re-add \`agent-ready\` to retry."
+        else
+            log "issue #${num}: agy exited ${rc} while still in-progress with no open PR; moving to needs-clarification"
+            comment_body="Automated run exited unexpectedly (status \`${rc}\`) before opening a PR. Moved to \`needs-clarification\`; reply or re-add \`agent-ready\` to retry."
         fi
+        "$gh_bin" issue comment "$num" -R "$repo" --body "${comment_body}
+
+${fallback_link}
+
+<!-- agent:issue-teamwork -->" >/dev/null 2>&1 || true
+        "$gh_bin" issue edit "$num" -R "$repo" --remove-label in-progress --add-label needs-clarification >/dev/null 2>&1 || true
     fi
 }
 
-# Ensure single running daemon instance.
-exec 9>"$lock_file"
-if ! flock -n 9; then
-    log "another issue-teamwork instance is already running (lock: ${lock_file}); exiting"
-    exit 0
-fi
+run_pr_feedback_worker() {
+    local pr_num="$1"
+    local title="$2"
+    local head_ref="$3"
+    local prev_watermark="$4"
+    local target_ts="$5"
+    local conv_url_base="$6"
+    local pr_lock="${lock_dir}/pr-${pr_num}.lock"
+    local prompt
+    prompt="$(build_pr_feedback_prompt "$pr_num" "$title" "$head_ref" "$prev_watermark" "$target_ts" "$conv_url_base")"
+
+    exec 9>&-
+    exec 8>"$pr_lock"
+    if ! flock -n 8; then
+        log "pr #${pr_num}: skipped (lock held by active worker)"
+        return 0
+    fi
+
+    log "pr #${pr_num}: spawning top-level agy conversation for feedback through ${target_ts} (${title})"
+    local rc=0
+    if (
+        cd "$repo_dir"
+        "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
+    ); then
+        log "pr #${pr_num}: agy conversation completed (exit 0)"
+    else
+        rc=$?
+        log "pr #${pr_num}: agy conversation exited with status ${rc}"
+    fi
+
+    cleanup_worker_orphans "/tmp/issue-teamwork/pr-${pr_num}/"
+
+    # Unconditional watermark safety net: if the worker crashed, timed out
+    # (exit 0), or omitted the addressed-through marker, record failed-at so
+    # the daemon does not loop infinitely on the same comments.
+    local comments_json marker="<!-- agent:issue-teamwork:addressed-through=${target_ts} -->"
+    comments_json="$(fetch_paginated_json "repos/${repo}/issues/${pr_num}/comments" || echo '[]')"
+    if ! jq -e --arg marker "$marker" 'any(.[]; (.body // "") | contains($marker))' >/dev/null <<<"$comments_json"; then
+        local fallback_link="[Open Antigravity](https://antigravity.google.com)"
+        local body
+        if (( rc == 0 )); then
+            body="Automated run ended (likely hit \`--print-timeout ${print_timeout}\` or exited without completing feedback through \`${target_ts}\`). Post a follow-up comment to retry."
+        else
+            body="Automated run exited unexpectedly (status \`${rc}\`) while addressing review feedback through \`${target_ts}\`. Post a follow-up comment to retry."
+        fi
+        log "pr #${pr_num}: missing addressed-through marker for ${target_ts}; posting failed-at fallback"
+        "$gh_bin" pr comment "$pr_num" -R "$repo" --body "${body}
+
+${fallback_link}
+
+<!-- agent:issue-teamwork:failed-at=${target_ts} -->" >/dev/null 2>&1 || true
+    fi
+}
 
 run_cycle() {
     reap_workers
@@ -215,7 +437,15 @@ run_cycle() {
         return 0
     fi
 
-    local ready_json in_progress_count local_active active_count prs_json
+    local prs_json
+    if ! prs_json="$("$gh_bin" pr list -R "$repo" --state open --limit 50 --json number,title,body,headRefName,isDraft,labels 2>&1)"; then
+        log "error querying open PRs for ${repo}: ${prs_json}"
+        return 1
+    fi
+
+    requeue_answered_clarifications "$prs_json"
+
+    local ready_json in_progress_count issue_locks pr_locks active_issue_count active_count
     if ! ready_json="$("$gh_bin" issue list -R "$repo" --state open --label agent-ready --limit 30 --json number,title,labels 2>&1)"; then
         log "error querying agent-ready issues for ${repo}: ${ready_json}"
         return 1
@@ -227,39 +457,40 @@ run_cycle() {
 
     local ready_count
     ready_count="$(jq 'length' <<<"$ready_json")"
-    local_active="$(count_active_locks)"
-    if (( local_active > in_progress_count )); then
-        active_count="$local_active"
+    issue_locks="$(count_active_locks_matching issue)"
+    pr_locks="$(count_active_locks_matching pr)"
+    if (( issue_locks > in_progress_count )); then
+        active_issue_count="$issue_locks"
     else
-        active_count="$in_progress_count"
+        active_issue_count="$in_progress_count"
     fi
-
-    if [[ "$ready_count" -eq 0 ]]; then
-        log "idle: 0 agent-ready, ${active_count}/${max_concurrency} active (gh=${in_progress_count}, locks=${local_active}) (${repo})"
-        return 0
-    fi
+    active_count=$(( active_issue_count + pr_locks ))
 
     local slots=$(( max_concurrency - active_count ))
     if (( slots <= 0 )); then
-        log "throttled: ${ready_count} agent-ready, ${active_count}/${max_concurrency} active (gh=${in_progress_count}, locks=${local_active}) (${repo})"
+        log "throttled: ${ready_count} agent-ready, ${active_count}/${max_concurrency} active (gh=${in_progress_count}, issue_locks=${issue_locks}, pr_locks=${pr_locks}) (${repo})"
         return 0
     fi
 
-    if ! prs_json="$("$gh_bin" pr list -R "$repo" --state open --limit 50 --json number,title,body,headRefName 2>&1)"; then
-        log "error querying open PRs for ${repo}: ${prs_json}"
-        return 1
-    fi
-
-    if ! "$agy_bin" server status >/dev/null 2>&1; then
+    local agy_checked=0
+    local agy_ready=0
+    local conv_url_base=""
+    ensure_agy_ready() {
+        if (( agy_checked == 1 )); then
+            return "$(( agy_ready == 1 ? 0 : 1 ))"
+        fi
+        agy_checked=1
+        if "$agy_bin" server status >/dev/null 2>&1; then
+            agy_ready=1
+            conv_url_base="$(resolve_conv_url_base)"
+            return 0
+        fi
         log "agy server not ready yet; deferring dispatch to next cycle"
-        return 0
-    fi
-
-    local conv_url_base
-    conv_url_base="$(resolve_conv_url_base)"
+        return 1
+    }
 
     local dispatched=0
-    while IFS=$'\t' read -r num title has_in_progress; do
+    while IFS=$'\t' read -r num has_in_progress has_needs_clarification title; do
         [[ -z "$num" ]] && continue
         if (( dispatched >= slots )); then
             break
@@ -283,8 +514,16 @@ run_cycle() {
             continue
         fi
 
+        if ! ensure_agy_ready; then
+            return 0
+        fi
+
         # Dedup check 4: atomic GitHub label claim BEFORE spawning agy.
-        if ! "$gh_bin" issue edit "$num" -R "$repo" --remove-label agent-ready --add-label in-progress >/dev/null 2>&1; then
+        local -a edit_args=(issue edit "$num" -R "$repo" --remove-label agent-ready --add-label in-progress)
+        if [[ "$has_needs_clarification" == "true" ]]; then
+            edit_args+=(--remove-label needs-clarification)
+        fi
+        if ! "$gh_bin" "${edit_args[@]}" >/dev/null 2>&1; then
             log "issue #${num}: failed to claim in-progress label; skipping"
             continue
         fi
@@ -293,32 +532,137 @@ run_cycle() {
         worker_pids+=("$!")
         dispatched=$((dispatched + 1))
         log "issue #${num}: claimed and dispatched (${dispatched}/${slots} slots used)"
-    done < <(jq -r 'sort_by(.number)[] | [.number, (.title | gsub("[\t\r\n]+"; " ")), ((.labels | map(.name) | index("in-progress")) != null | tostring)] | @tsv' <<<"$ready_json")
+    done < <(jq -r 'sort_by(.number)[] | [.number, ((.labels | map(.name) | index("in-progress")) != null | tostring), ((.labels | map(.name) | index("needs-clarification")) != null | tostring), (.title | gsub("[\t\r\n]+"; " "))] | @tsv' <<<"$ready_json")
+
+    local pr_candidates=0
+    if [[ "$pr_feedback_enabled" == "true" ]] && [[ -f "$pr_feedback_prompt_path" ]] && (( dispatched < slots )); then
+        local now_epoch
+        now_epoch="$(date -u +%s)"
+        while IFS=$'\t' read -r pr_num head_ref pr_title; do
+            [[ -z "$pr_num" ]] && continue
+            if (( dispatched >= slots )); then
+                break
+            fi
+            pr_candidates=$((pr_candidates + 1))
+
+            if ! flock -n "${lock_dir}/pr-${pr_num}.lock" true 2>/dev/null; then
+                log "pr #${pr_num}: skipped (local lock already held)"
+                continue
+            fi
+
+            local ic_json rc_json rv_json analysis watermark unaddressed_count latest_human_ts latest_epoch age_seconds
+            if ! ic_json="$(fetch_paginated_json "repos/${repo}/issues/${pr_num}/comments")"; then
+                log "pr #${pr_num}: failed to fetch issue comments; skipping"
+                continue
+            fi
+            if ! rc_json="$(fetch_paginated_json "repos/${repo}/pulls/${pr_num}/comments")"; then
+                log "pr #${pr_num}: failed to fetch review comments; skipping"
+                continue
+            fi
+            if ! rv_json="$(fetch_paginated_json "repos/${repo}/pulls/${pr_num}/reviews")"; then
+                log "pr #${pr_num}: failed to fetch reviews; skipping"
+                continue
+            fi
+
+            analysis="$(analyze_pr_feedback "$ic_json" "$rc_json" "$rv_json")"
+            unaddressed_count="$(jq -r '.unaddressed_count' <<<"$analysis")"
+            if [[ "$unaddressed_count" -eq 0 ]]; then
+                continue
+            fi
+            watermark="$(jq -r '.watermark' <<<"$analysis")"
+            latest_human_ts="$(jq -r '.latest_human_ts' <<<"$analysis")"
+            if ! latest_epoch="$(date -u -d "$latest_human_ts" +%s 2>/dev/null)"; then
+                log "pr #${pr_num}: unable to parse latest feedback timestamp ${latest_human_ts}; skipping"
+                continue
+            fi
+            age_seconds=$(( now_epoch - latest_epoch ))
+            if (( age_seconds < 10#$pr_debounce_seconds )); then
+                log "pr #${pr_num}: ${unaddressed_count} new comment(s) debouncing (${age_seconds}s/${pr_debounce_seconds}s)"
+                continue
+            fi
+
+            if ! ensure_agy_ready; then
+                return 0
+            fi
+
+            run_pr_feedback_worker "$pr_num" "$pr_title" "$head_ref" "$watermark" "$latest_human_ts" "$conv_url_base" &
+            worker_pids+=("$!")
+            dispatched=$((dispatched + 1))
+            log "pr #${pr_num}: dispatched for ${unaddressed_count} comment(s) through ${latest_human_ts} (${dispatched}/${slots} slots used)"
+        done < <(jq -r '
+            map(select((.isDraft | not) and (((.headRefName // "") | startswith("issue-")) or ((.labels // [] | map(.name) | index("agent-iterate")) != null))))
+            | sort_by(.number)[]
+            | [.number, (.headRefName // ""), (.title | gsub("[\t\r\n]+"; " "))]
+            | @tsv
+        ' <<<"$prs_json")
+    fi
 
     if (( dispatched == 0 )); then
-        log "idle: ${ready_count} agent-ready skipped by deduplication, ${active_count}/${max_concurrency} active (${repo})"
+        log "idle: ${ready_count} agent-ready, ${pr_candidates} pr(s) scanned, ${active_count}/${max_concurrency} active (gh=${in_progress_count}, issue_locks=${issue_locks}, pr_locks=${pr_locks}) (${repo})"
     fi
 }
 
-if [[ "$once" -eq 1 ]]; then
-    run_cycle
-    local_rc=$?
-    for pid in "${worker_pids[@]:-}"; do
-        if [[ -n "$pid" ]]; then
-            wait "$pid" || true
-        fi
+main() {
+    if [[ "${ISSUE_TEAMWORK_ENABLED:-true}" != "true" ]]; then
+        echo "$(date -Iseconds) Autonomous issue-teamwork disabled (ISSUE_TEAMWORK_ENABLED=${ISSUE_TEAMWORK_ENABLED:-})"
+        exit 0
+    fi
+
+    if ! [[ "$interval_seconds" =~ ^[0-9]+$ ]] || (( 10#$interval_seconds < 60 )); then
+        echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_INTERVAL_SECONDS=${interval_seconds}; expected integer >= 60" >&2
+        exit 1
+    fi
+
+    if ! [[ "$startup_delay_seconds" =~ ^[0-9]+$ ]]; then
+        echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS=${startup_delay_seconds}; expected integer >= 0" >&2
+        exit 1
+    fi
+
+    if ! [[ "$pr_debounce_seconds" =~ ^[0-9]+$ ]]; then
+        echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS=${pr_debounce_seconds}; expected integer >= 0" >&2
+        exit 1
+    fi
+
+    local once=0
+    if [[ "${1:-}" == "--once" ]]; then
+        once=1
+    fi
+
+    mkdir -p "$lock_dir"
+    trap cleanup TERM INT
+
+    # Ensure single running daemon instance.
+    exec 9>"$lock_file"
+    if ! flock -n 9; then
+        log "another issue-teamwork instance is already running (lock: ${lock_file}); exiting"
+        exit 0
+    fi
+
+    if [[ "$once" -eq 1 ]]; then
+        run_cycle
+        local local_rc=$?
+        local pid
+        for pid in "${worker_pids[@]:-}"; do
+            if [[ -n "$pid" ]]; then
+                wait "$pid" || true
+            fi
+        done
+        exit "$local_rc"
+    fi
+
+    if (( 10#$startup_delay_seconds > 0 )); then
+        log "waiting ${startup_delay_seconds}s before first issue-teamwork poll..."
+        sleep_interruptible "$startup_delay_seconds"
+    fi
+
+    log "starting issue-teamwork for ${repo} (interval=${interval_seconds}s, max_concurrency=${max_concurrency}, pr_feedback=${pr_feedback_enabled}, debounce=${pr_debounce_seconds}s)"
+    while true; do
+        run_cycle || log "cycle failed; continuing after sleep"
+        log "next issue-teamwork poll in ${interval_seconds}s"
+        sleep_interruptible "$interval_seconds"
     done
-    exit "$local_rc"
-fi
+}
 
-if (( 10#$startup_delay_seconds > 0 )); then
-    log "waiting ${startup_delay_seconds}s before first issue-teamwork poll..."
-    sleep_interruptible "$startup_delay_seconds"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
 fi
-
-log "starting issue-teamwork for ${repo} (interval=${interval_seconds}s, max_concurrency=${max_concurrency})"
-while true; do
-    run_cycle || log "cycle failed; continuing after sleep"
-    log "next issue-teamwork poll in ${interval_seconds}s"
-    sleep_interruptible "$interval_seconds"
-done

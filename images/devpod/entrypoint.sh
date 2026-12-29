@@ -34,6 +34,8 @@ issue_teamwork_repo="${ISSUE_TEAMWORK_REPO:-dtavana/3d-print-queue}"
 issue_teamwork_repo_dir="${ISSUE_TEAMWORK_REPO_DIR:-${user_home}/src/3d-print-queue}"
 issue_teamwork_project_id="${ISSUE_TEAMWORK_PROJECT_ID:-43afc471-ab1b-4147-9c17-124614e5caf4}"
 issue_teamwork_max_concurrency="${ISSUE_TEAMWORK_MAX_CONCURRENCY:-2}"
+issue_teamwork_pr_feedback_enabled="${ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED:-true}"
+issue_teamwork_pr_debounce_seconds="${ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS:-45}"
 
 bootstrap_repositories() {
     local repositories_json="${DEFAULT_REPOSITORIES_JSON:-[]}"
@@ -337,7 +339,7 @@ stopwaitsecs=15
 stopsignal=TERM
 stopasgroup=true
 killasgroup=true
-environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",HAKI_DIR="${haki_dir}",ISSUE_TEAMWORK_ENABLED="${issue_teamwork_enabled}",ISSUE_TEAMWORK_INTERVAL_SECONDS="${issue_teamwork_interval_seconds}",ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS="${issue_teamwork_startup_delay_seconds}",ISSUE_TEAMWORK_REPO="${issue_teamwork_repo}",ISSUE_TEAMWORK_REPO_DIR="${issue_teamwork_repo_dir}",ISSUE_TEAMWORK_PROJECT_ID="${issue_teamwork_project_id}",ISSUE_TEAMWORK_MAX_CONCURRENCY="${issue_teamwork_max_concurrency}"
+environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",HAKI_DIR="${haki_dir}",ISSUE_TEAMWORK_ENABLED="${issue_teamwork_enabled}",ISSUE_TEAMWORK_INTERVAL_SECONDS="${issue_teamwork_interval_seconds}",ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS="${issue_teamwork_startup_delay_seconds}",ISSUE_TEAMWORK_REPO="${issue_teamwork_repo}",ISSUE_TEAMWORK_REPO_DIR="${issue_teamwork_repo_dir}",ISSUE_TEAMWORK_PROJECT_ID="${issue_teamwork_project_id}",ISSUE_TEAMWORK_MAX_CONCURRENCY="${issue_teamwork_max_concurrency}",ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED="${issue_teamwork_pr_feedback_enabled}",ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS="${issue_teamwork_pr_debounce_seconds}"
 stdout_logfile=${agy_log_dir}/issue-teamwork.log
 stdout_logfile_maxbytes=5MB
 stdout_logfile_backups=3

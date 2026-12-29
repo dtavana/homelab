@@ -6,7 +6,7 @@ controllers:
         image:
           repository: ghcr.io/dtavana/homelab-devpod
           # Must match ubuntu-24.04-<images/devpod/VERSION>.
-          tag: ubuntu-24.04-2026.12.29.3
+          tag: ubuntu-24.04-2026.12.29.4
           pullPolicy: Always
         env:
           AGY_AUTO_UPDATE_ENABLED: "true"
@@ -23,6 +23,8 @@ controllers:
           ISSUE_TEAMWORK_ENABLED: "true"
           ISSUE_TEAMWORK_INTERVAL_SECONDS: "300"
           ISSUE_TEAMWORK_MAX_CONCURRENCY: "2"
+          ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS: "45"
+          ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED: "true"
           ISSUE_TEAMWORK_PROJECT_ID: 43afc471-ab1b-4147-9c17-124614e5caf4
           ISSUE_TEAMWORK_REPO: dtavana/3d-print-queue
           ISSUE_TEAMWORK_REPO_DIR: /home/dev/src/3d-print-queue

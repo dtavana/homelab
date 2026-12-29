@@ -185,6 +185,20 @@ open PR, holding a per-issue `flock` lock file for each running worker, and
 atomically claiming `agent-ready` → `in-progress` on GitHub before spawning
 `agy`.
 
+It also watches open non-draft PRs whose head branch starts with `issue-` or
+that carry the `agent-iterate` label for unaddressed human review comments
+(issue comments, inline diff comments, and non-`PENDING` reviews), waits for
+`ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS`, and spawns a separate feedback
+conversation following `${HAKI_DIR}/skills/issue-teamwork/pr-feedback-prompt.md`.
+All agent comments append hidden HTML markers (`<!-- agent:issue-teamwork -->`
+and `<!-- agent:issue-teamwork:addressed-through=<ts> -->` / `failed-at=<ts>`)
+so single-account GitHub authorship never triggers self-loops. Human replies on
+`needs-clarification` issues automatically requeue `needs-clarification` →
+`agent-ready` after the same debounce window. When a worker exits (including
+exit `0` on `--print-timeout`), the runner cleans up any orphaned child
+processes matching that worker's scratch path and recovers stuck `in-progress`
+issues (or missing `addressed-through` PR watermarks) automatically.
+
 ```sh
 supervisorctl status issue-teamwork
 supervisorctl tail -f issue-teamwork
@@ -199,7 +213,9 @@ Controlled by environment variables in `apps/homelab/devpod/values.yaml`:
 - `ISSUE_TEAMWORK_REPO`: target GitHub repository (`dtavana/3d-print-queue`).
 - `ISSUE_TEAMWORK_REPO_DIR`: local checkout path (`/home/dev/src/3d-print-queue`).
 - `ISSUE_TEAMWORK_PROJECT_ID`: Antigravity project ID for spawned conversations.
-- `ISSUE_TEAMWORK_MAX_CONCURRENCY` (default `"2"`): max parallel `in-progress` issues.
+- `ISSUE_TEAMWORK_MAX_CONCURRENCY` (default `"2"`): max parallel issue and PR workers combined.
+- `ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED` (default `"true"`): iterate on unaddressed human PR review comments.
+- `ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS` (default `"45"`): seconds to wait after the latest human comment or clarification reply before dispatching.
 
 ## Kubernetes access
 
