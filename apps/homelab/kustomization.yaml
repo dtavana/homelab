@@ -19,3 +19,4 @@ resources:
   - ./devpod
   - ./personal-website
   - ./printqueue
+  - ./printqueue-previews

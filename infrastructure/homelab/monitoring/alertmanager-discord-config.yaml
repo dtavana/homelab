@@ -19,6 +19,9 @@ spec:
       - name: severity
         value: critical|warning
         matchType: "=~"
+      - name: namespace
+        value: printqueue-previews-system
+        matchType: "!="
     routes:
       - receiver: discord-critical
         matchers:
