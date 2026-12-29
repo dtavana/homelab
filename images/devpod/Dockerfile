@@ -23,7 +23,7 @@ ARG YQ_VERSION=4.45.1
 # renovate: datasource=github-releases depName=jj-vcs/jj extractVersion=^v(?<version>.*)$
 ARG JJ_VERSION=0.45.1
 # renovate: datasource=github-releases depName=twpayne/chezmoi extractVersion=^v(?<version>.*)$
-ARG CHEZMOI_VERSION=2.75.0
+ARG CHEZMOI_VERSION=2.75.1
 
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
