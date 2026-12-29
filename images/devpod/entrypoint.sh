@@ -27,6 +27,13 @@ haki_sync_enabled="${HAKI_SYNC_ENABLED:-true}"
 haki_sync_interval_seconds="${HAKI_SYNC_INTERVAL_SECONDS:-1800}"
 dotfiles_repo="${DOTFILES_REPO:-https://github.com/dtavana/dotfiles.git}"
 haki_dir="${HAKI_DIR:-${user_home}/src/haki}"
+issue_teamwork_enabled="${ISSUE_TEAMWORK_ENABLED:-true}"
+issue_teamwork_interval_seconds="${ISSUE_TEAMWORK_INTERVAL_SECONDS:-1800}"
+issue_teamwork_startup_delay_seconds="${ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS:-30}"
+issue_teamwork_repo="${ISSUE_TEAMWORK_REPO:-dtavana/3d-print-queue}"
+issue_teamwork_repo_dir="${ISSUE_TEAMWORK_REPO_DIR:-${user_home}/src/3d-print-queue}"
+issue_teamwork_project_id="${ISSUE_TEAMWORK_PROJECT_ID:-43afc471-ab1b-4147-9c17-124614e5caf4}"
+issue_teamwork_max_concurrency="${ISSUE_TEAMWORK_MAX_CONCURRENCY:-2}"
 
 bootstrap_repositories() {
     local repositories_json="${DEFAULT_REPOSITORIES_JSON:-[]}"
@@ -226,7 +233,7 @@ if [[ ! -d "$work_dir" ]]; then
     work_dir="$user_home"
 fi
 
-for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log" "${agy_log_dir}/haki-sync.log"; do
+for log_file in "${agy_log_dir}/daemon.log" "${agy_log_dir}/updater.log" "${agy_log_dir}/haki-sync.log" "${agy_log_dir}/issue-teamwork.log"; do
     if [[ ! -e "$log_file" ]]; then
         install -o "$user_name" -g "$user_name" -m 0644 /dev/null "$log_file"
     else
@@ -316,6 +323,24 @@ environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH=
 stdout_logfile=${agy_log_dir}/haki-sync.log
 stdout_logfile_maxbytes=2MB
 stdout_logfile_backups=2
+redirect_stderr=true
+
+[program:issue-teamwork]
+command=/usr/local/bin/devpod-issue-teamwork
+user=${user_name}
+directory=${user_home}
+priority=40
+autorestart=unexpected
+exitcodes=0
+startsecs=0
+stopwaitsecs=15
+stopsignal=TERM
+stopasgroup=true
+killasgroup=true
+environment=HOME="${user_home}",USER="${user_name}",LOGNAME="${user_name}",PATH="${devpod_path}",CODEX_HOME="${codex_home}",GEMINI_HOME="${gemini_home}",KUBECONFIG="${kubeconfig_path}",TZ="${tz_value}",HAKI_DIR="${haki_dir}",ISSUE_TEAMWORK_ENABLED="${issue_teamwork_enabled}",ISSUE_TEAMWORK_INTERVAL_SECONDS="${issue_teamwork_interval_seconds}",ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS="${issue_teamwork_startup_delay_seconds}",ISSUE_TEAMWORK_REPO="${issue_teamwork_repo}",ISSUE_TEAMWORK_REPO_DIR="${issue_teamwork_repo_dir}",ISSUE_TEAMWORK_PROJECT_ID="${issue_teamwork_project_id}",ISSUE_TEAMWORK_MAX_CONCURRENCY="${issue_teamwork_max_concurrency}"
+stdout_logfile=${agy_log_dir}/issue-teamwork.log
+stdout_logfile_maxbytes=5MB
+stdout_logfile_backups=3
 redirect_stderr=true
 EOF
 chmod 0644 /etc/supervisor/supervisord.conf

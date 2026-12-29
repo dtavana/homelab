@@ -193,12 +193,14 @@ COPY agy-daemon.sh /usr/local/bin/devpod-agy-daemon
 COPY agy-update.sh /usr/local/bin/devpod-agy-update
 COPY agy-updater.sh /usr/local/bin/devpod-agy-updater
 COPY haki-sync.sh /usr/local/bin/devpod-haki-sync
+COPY issue-teamwork.sh /usr/local/bin/devpod-issue-teamwork
 RUN chmod 0755 \
         /usr/local/bin/devpod-entrypoint \
         /usr/local/bin/devpod-agy-daemon \
         /usr/local/bin/devpod-agy-update \
         /usr/local/bin/devpod-agy-updater \
         /usr/local/bin/devpod-haki-sync \
+        /usr/local/bin/devpod-issue-teamwork \
     && ln -s /usr/local/bin/devpod-entrypoint /usr/local/bin/devpod-bootstrap
 
 ENV PUBLIC_KEY_URL=https://github.com/dtavana.keys
