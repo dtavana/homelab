@@ -172,11 +172,18 @@ jj git clone https://github.com/dtavana/haki.git ~/src/haki
 
 `supervisord` also runs `issue-teamwork` (`/usr/local/bin/devpod-issue-teamwork`)
 on startup (after a short delay) and every `ISSUE_TEAMWORK_INTERVAL_SECONDS`
-(default `1800`, 30 minutes). It performs a zero-token `gh` pre-check directly
-and, when `agent-ready` issues exist and `in-progress` capacity is free, reads
-`${HAKI_DIR}/skills/issue-teamwork/SKILL.md` to dispatch a fresh `agy`
-conversation — so prompt/skill updates synced by `haki-sync` take effect
-automatically without rebuilding the devpod image:
+(default `300`, 5 minutes). It performs a zero-token `gh` pre-check directly
+and, when `agent-ready` issues exist and `in-progress` capacity is free, spawns
+a **separate top-level `agy` conversation per issue** (auto-titled
+`Issue #<num>: <title>`) with clickable Antigravity Remote Control links, reading
+`${HAKI_DIR}/skills/issue-teamwork/SKILL.md` so prompt/skill updates synced by
+`haki-sync` take effect automatically without rebuilding the devpod image.
+
+Deduplication prevents duplicate work across 5-minute polls using four checks:
+skipping issues already labeled `in-progress`, skipping issues referenced by an
+open PR, holding a per-issue `flock` lock file for each running worker, and
+atomically claiming `agent-ready` → `in-progress` on GitHub before spawning
+`agy`.
 
 ```sh
 supervisorctl status issue-teamwork
@@ -187,7 +194,7 @@ supervisorctl restart issue-teamwork
 Controlled by environment variables in `apps/homelab/devpod/values.yaml`:
 
 - `ISSUE_TEAMWORK_ENABLED` (default `"true"`): enable or disable the polling loop.
-- `ISSUE_TEAMWORK_INTERVAL_SECONDS` (default `"1800"`): seconds between polls.
+- `ISSUE_TEAMWORK_INTERVAL_SECONDS` (default `"300"`): seconds between polls.
 - `ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS` (default `"30"`): initial boot delay.
 - `ISSUE_TEAMWORK_REPO`: target GitHub repository (`dtavana/3d-print-queue`).
 - `ISSUE_TEAMWORK_REPO_DIR`: local checkout path (`/home/dev/src/3d-print-queue`).
