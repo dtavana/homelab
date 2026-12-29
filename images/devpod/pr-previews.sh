@@ -8,7 +8,7 @@ set -euo pipefail
 # and garbage-collects closed/merged PRs.
 
 enabled="${PR_PREVIEWS_ENABLED:-true}"
-interval_seconds="${PR_PREVIEWS_INTERVAL_SECONDS:-300}"
+interval_seconds="${PR_PREVIEWS_INTERVAL_SECONDS:-60}"
 startup_delay_seconds="${PR_PREVIEWS_STARTUP_DELAY_SECONDS:-30}"
 repo="${PR_PREVIEWS_REPO:-dtavana/3d-print-queue}"
 namespace="${PR_PREVIEWS_NAMESPACE:-printqueue-previews-system}"
@@ -17,6 +17,7 @@ domain_suffix="${PR_PREVIEWS_DOMAIN_SUFFIX:-internal.dtavana.dev}"
 host_prefix="${PR_PREVIEWS_HOST_PREFIX:-prints-pr-}"
 max_active="${PR_PREVIEWS_MAX_ACTIVE:-8}"
 wait_timeout_seconds="${PR_PREVIEWS_WAIT_TIMEOUT_SECONDS:-180}"
+daemon_wait_timeout_seconds="${PR_PREVIEWS_DAEMON_WAIT_TIMEOUT_SECONDS:-60}"
 lock_file="${PR_PREVIEWS_LOCK_FILE:-/tmp/pr-previews-daemon.lock}"
 gh_bin="${GH_BIN:-/usr/local/bin/gh}"
 kubectl_bin="${KUBECTL_BIN:-/usr/local/bin/kubectl}"
@@ -486,10 +487,12 @@ reconcile_single_pr() {
         wait_for_preview_healthy "$pr_num" "$deadline" || { exec 7>&-; return 1; }
         upsert_preview_comment "$pr_num" "$short_sha" "$host" || { exec 7>&-; return 1; }
     else
-        # Non-blocking daemon pass: if already ready, upsert comment now; otherwise next cycle handles it.
-        available_replicas="$(get_deployment_available_replicas "$pr_num")"
-        if [[ "${available_replicas:-0}" -ge 1 ]]; then
+        # Daemon pass: wait briefly so newly deployed previews get their PR comment immediately.
+        local daemon_deadline=$(( $(date -u +%s) + daemon_wait_timeout_seconds ))
+        if wait_for_preview_healthy "$pr_num" "$daemon_deadline"; then
             upsert_preview_comment "$pr_num" "$short_sha" "$host" || true
+        else
+            log "pr #${pr_num}: not ready within ${daemon_wait_timeout_seconds}s; will retry comment on next cycle"
         fi
     fi
 
