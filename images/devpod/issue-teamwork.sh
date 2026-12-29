@@ -3,9 +3,9 @@ set -euo pipefail
 
 # Self-contained supervised runner for autonomous GitHub issue-to-PR teamwork
 # and PR review-comment iteration. Performs zero-token gh pre-checks every poll
-# interval and spawns one separate top-level `agy` conversation per eligible
-# `agent-ready` issue or PR with unaddressed human review comments, up to
-# max_concurrency.
+# interval and reuses one top-level `agy` conversation per issue/PR lifecycle
+# (via `--conversation <id>`), falling back to a new conversation if none is
+# recorded or present locally, up to max_concurrency.
 
 interval_seconds="${ISSUE_TEAMWORK_INTERVAL_SECONDS:-300}"
 startup_delay_seconds="${ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS:-30}"
@@ -138,6 +138,117 @@ issue_has_open_pr() {
             or (((.title // "") + "\n" + (.body // "")) | test("#" + $num + "\\b"))
         )
     ' >/dev/null <<<"$prs_json"
+}
+
+# Pure helper: extract the last lowercase Antigravity conversation UUID from
+# text (passed as $1 or read from stdin). Matches both Remote Control URLs
+# (`?p=c%2F<uuid>`) and the fallback markdown format
+# (`[Open Antigravity](https://antigravity.google.com) (`<uuid>`)`).
+extract_conversation_id_from_text() {
+    local text
+    if (( $# > 0 )); then
+        text="$1"
+    else
+        text="$(cat)"
+    fi
+    jq -R -s -r '
+        [
+            scan("https://antigravity\\.google\\.com/r/[^)\\s]*\\?p=c%2F([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})|\\[Open Antigravity\\]\\(https://antigravity\\.google\\.com\\)\\s*\\(`([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})`\\)")
+            | (.[0] // .[1])
+            | ascii_downcase
+        ]
+        | last // ""
+    ' <<<"$text"
+}
+
+# Pure helper: extract unique lowercase Antigravity conversation UUIDs from a
+# GitHub comments JSON array, ordered newest-first (newline-separated).
+# Only considers agent-authored comment bodies.
+extract_conversation_id_from_comments() {
+    local comments_json="${1:-[]}"
+    printf '%s\n' "$comments_json" | jq -r "
+        ${jq_feedback_defs}
+        [
+            sort_by(.created_at // \"\")
+            | reverse[]
+            | select((trimmed_body | length) > 0 and (trimmed_body | is_agent_body))
+            | .body
+            | [
+                scan(\"https://antigravity\\\\.google\\\\.com/r/[^)\\\\s]*\\\\?p=c%2F([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})|\\\\[Open Antigravity\\\\]\\\\(https://antigravity\\\\.google\\\\.com\\\\)\\\\s*\\\\(\`([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\`\\\\)\")
+                | (.[0] // .[1])
+                | ascii_downcase
+              ]
+            | reverse[]
+        ]
+        | reduce .[] as \$id ([]; if index(\$id) then . else . + [\$id] end)
+        | .[]
+    "
+}
+
+# Pure helper: extract the linked GitHub issue number from a PR head branch
+# name (preferred: `issue-<num>-...`) or PR body (`Closes/Fixes/Resolves #<num>`).
+extract_linked_issue_number() {
+    local head_ref="${1:-}"
+    local pr_body="${2:-}"
+    if [[ "$head_ref" =~ ^issue-([0-9]+)- ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+        return 0
+    fi
+    jq -R -s -r '
+        capture("(?i)(?:closes|fixes|resolves)\\s+#(?<num>[0-9]+)\\b").num // ""
+    ' <<<"$pr_body" 2>/dev/null || true
+}
+
+conversation_exists_locally() {
+    local conv_id="${1:-}"
+    [[ -n "$conv_id" ]] || return 1
+    "$agy_bin" conversations list 2>/dev/null | awk -v id="$conv_id" 'tolower($1) == tolower(id) { found=1; exit } END { exit !found }'
+}
+
+resolve_issue_conversation_id() {
+    local num="$1"
+    local comments_json cid
+    comments_json="$(fetch_paginated_json "repos/${repo}/issues/${num}/comments" || echo '[]')"
+    while IFS= read -r cid; do
+        [[ -z "$cid" ]] && continue
+        if conversation_exists_locally "$cid"; then
+            printf '%s\n' "$cid"
+            return 0
+        fi
+    done < <(extract_conversation_id_from_comments "$comments_json")
+    return 0
+}
+
+resolve_pr_conversation_id() {
+    local pr_num="$1"
+    local head_ref="$2"
+    local pr_body="${3:-}"
+    local ic_json="${4:-[]}"
+    local cid body_cid linked_num linked_cid
+
+    while IFS= read -r cid; do
+        [[ -z "$cid" ]] && continue
+        if conversation_exists_locally "$cid"; then
+            printf '%s\n' "$cid"
+            return 0
+        fi
+    done < <(extract_conversation_id_from_comments "$ic_json")
+
+    body_cid="$(extract_conversation_id_from_text "$pr_body")"
+    if [[ -n "$body_cid" ]] && conversation_exists_locally "$body_cid"; then
+        printf '%s\n' "$body_cid"
+        return 0
+    fi
+
+    linked_num="$(extract_linked_issue_number "$head_ref" "$pr_body")"
+    if [[ -n "$linked_num" ]]; then
+        linked_cid="$(resolve_issue_conversation_id "$linked_num" || true)"
+        if [[ -n "$linked_cid" ]]; then
+            printf '%s\n' "$linked_cid"
+            return 0
+        fi
+    fi
+    return 0
 }
 
 # Pure helper: analyze three GitHub REST JSON arrays for a PR (issue comments,
@@ -304,22 +415,31 @@ build_issue_prompt() {
     local num="$1"
     local title="$2"
     local conv_url_base="$3"
+    local resumed_conv_id="${4:-}"
     local link_instructions
     if [[ -n "$conv_url_base" ]]; then
         link_instructions="Format every conversation link as: [Open conversation in Antigravity](${conv_url_base}\$ANTIGRAVITY_CONVERSATION_ID) (never bare conversation://)."
     else
         link_instructions="Format every conversation link as: [Open Antigravity](https://antigravity.google.com) (\`\$ANTIGRAVITY_CONVERSATION_ID\`) (never bare conversation://)."
     fi
+    local resume_note=""
+    local title_step
+    if [[ -n "$resumed_conv_id" ]]; then
+        resume_note=$'\n'"Resumed conversation: ${resumed_conv_id} (prior context for #${num} is already in this conversation)."
+        title_step="1. Keep this resumed conversation's existing lifecycle title/tags (do not overwrite it with a transient action title)."
+    else
+        title_step="1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
+   - title: \"Issue #${num}: ${title}\"
+   - tags: [\"issue-teamwork\"]"
+    fi
 
     cat <<EOF
 You are running in **single-issue mode** following ${skill_path} (and its sibling prompt templates triage-prompt.md, implementer-prompt.md, visual-qa-prompt.md, verifier-prompt.md) for GitHub issue #${num} in ${repo} at ${repo_dir}.
 
-Issue title: ${title}
+Issue title: ${title}${resume_note}
 
 Required steps:
-1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
-   - title: "Issue #${num}: ${title}"
-   - tags: ["issue-teamwork"]
+${title_step}
 2. ${link_instructions}
 3. End **every** GitHub comment you post with \`<!-- agent:issue-teamwork -->\` on its own last line so single-account automation never confuses agent posts with human replies.
 4. Immediately post the mandatory "Starting work" comment on #${num} using ${gh_bin} (the issue is already labeled \`in-progress\`), including the clickable Antigravity link so the reviewer can watch progress live.
@@ -341,26 +461,35 @@ build_pr_feedback_prompt() {
     local prev_watermark="$4"
     local target_ts="$5"
     local conv_url_base="$6"
+    local resumed_conv_id="${7:-}"
     local link_instructions
     if [[ -n "$conv_url_base" ]]; then
         link_instructions="Format every conversation link as: [Open conversation in Antigravity](${conv_url_base}\$ANTIGRAVITY_CONVERSATION_ID) (never bare conversation://)."
     else
         link_instructions="Format every conversation link as: [Open Antigravity](https://antigravity.google.com) (\`\$ANTIGRAVITY_CONVERSATION_ID\`) (never bare conversation://)."
     fi
+    local resume_note=""
+    local title_step
+    if [[ -n "$resumed_conv_id" ]]; then
+        resume_note=$'\n'"Resumed conversation: ${resumed_conv_id} (prior issue/PR context is already in this conversation)."
+        title_step="1. Keep this resumed conversation's existing lifecycle title (do not overwrite it with \"review feedback\"), or if updating via ConversationService/UpdateConversation use title \"PR #${pr_num}: ${title}\" with tags [\"issue-teamwork\", \"pr-feedback\"]."
+    else
+        title_step="1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
+   - title: \"PR #${pr_num}: ${title}\"
+   - tags: [\"issue-teamwork\", \"pr-feedback\"]"
+    fi
 
     cat <<EOF
 You are running in **PR review-feedback mode** following ${pr_feedback_prompt_path} and ${skill_path} (plus sibling templates implementer-prompt.md, visual-qa-prompt.md, verifier-prompt.md) for pull request #${pr_num} (branch \`${head_ref}\`) in ${repo} at ${repo_dir}.
 
-PR title: ${title}
+PR title: ${title}${resume_note}
 Previous watermark: ${prev_watermark:-<none>}
 Target timestamp: ${target_ts}
 Scratch directory: /tmp/issue-teamwork/pr-${pr_num}/
 gh binary: ${gh_bin}
 
 Required steps:
-1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
-   - title: "PR #${pr_num}: review feedback (${title})"
-   - tags: ["issue-teamwork", "pr-feedback"]
+${title_step}
 2. ${link_instructions}
 3. Post a brief "Addressing review feedback" PR comment with the clickable Antigravity link ending with \`<!-- agent:issue-teamwork -->\` (do NOT emit \`addressed-through\` yet).
 4. Collect and filter unaddressed human review feedback with timestamp \`> prev_watermark\` and \`<= ${target_ts}\` from all three REST feeds (issue comments, inline review comments, non-PENDING reviews), evaluate technically against the codebase, implement valid fixes in isolated \`jj\` workspace \`pr-${pr_num}-ws\` at \`/tmp/issue-teamwork/pr-${pr_num}/ws\` rooted at \`${head_ref}@origin\`, run quality gates (and Stage 3 Visual QA if \`frontend/**\` changed), verify with Stage 4 Verifier (\`pro\`), push \`${head_ref}\`, watch CI, and reply inline to each addressed diff thread (ending with \`<!-- agent:issue-teamwork -->\`).
@@ -378,17 +507,28 @@ build_pr_conflict_prompt() {
     local base_sha="$5"
     local head_sha="$6"
     local conv_url_base="$7"
+    local resumed_conv_id="${8:-}"
     local link_instructions
     if [[ -n "$conv_url_base" ]]; then
         link_instructions="Format every conversation link as: [Open conversation in Antigravity](${conv_url_base}\$ANTIGRAVITY_CONVERSATION_ID) (never bare conversation://)."
     else
         link_instructions="Format every conversation link as: [Open Antigravity](https://antigravity.google.com) (\`\$ANTIGRAVITY_CONVERSATION_ID\`) (never bare conversation://)."
     fi
+    local resume_note=""
+    local title_step
+    if [[ -n "$resumed_conv_id" ]]; then
+        resume_note=$'\n'"Resumed conversation: ${resumed_conv_id} (prior issue/PR context is already in this conversation)."
+        title_step="1. Keep this resumed conversation's existing lifecycle title (do not overwrite it with \"resolve merge conflicts\"), or if updating via ConversationService/UpdateConversation use title \"PR #${pr_num}: ${title}\" with tags [\"issue-teamwork\", \"pr-conflict\"]."
+    else
+        title_step="1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
+   - title: \"PR #${pr_num}: ${title}\"
+   - tags: [\"issue-teamwork\", \"pr-conflict\"]"
+    fi
 
     cat <<EOF
 You are running in **PR conflict-resolution mode** following ${pr_rebase_prompt_path} and ${skill_path} (plus sibling templates implementer-prompt.md, visual-qa-prompt.md, verifier-prompt.md) for pull request #${pr_num} (branch \`${head_ref}\`, base \`${base_ref}\`) in ${repo} at ${repo_dir}.
 
-PR title: ${title}
+PR title: ${title}${resume_note}
 Base ref: ${base_ref}
 Base tip SHA: ${base_sha}
 Pre-rebase head SHA: ${head_sha}
@@ -396,9 +536,7 @@ Scratch directory: /tmp/issue-teamwork/pr-${pr_num}/
 gh binary: ${gh_bin}
 
 Required steps:
-1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
-   - title: "PR #${pr_num}: resolve merge conflicts (${title})"
-   - tags: ["issue-teamwork", "pr-conflict"]
+${title_step}
 2. ${link_instructions}
 3. Post a brief "Resolving merge conflicts" PR comment with the clickable Antigravity link ending with \`<!-- agent:issue-teamwork -->\` (do NOT emit \`rebased-onto\` or \`failed-rebase\` yet).
 4. Fetch PR details (and linked issue intent if referenced), create isolated \`jj\` workspace \`pr-${pr_num}-ws\` at \`/tmp/issue-teamwork/pr-${pr_num}/ws\` (checking \`jj --no-pager bookmark list --tracked ${head_ref}\` and tracking \`${head_ref}@origin\` if untracked), rebase \`${base_ref}@origin..@\` onto \`${base_ref}@origin\` with \`-o\` (never \`-A\`), resolve conflicts oldest-first preserving both \`${base_ref}\` and PR intent, run applicable quality gates (and Stage 3 Visual QA if UI files conflicted or were affected), verify with Stage 4 Verifier (\`pro\`), push \`${head_ref}\` (after \`--dry-run\`), and watch CI.
@@ -414,8 +552,6 @@ run_issue_worker() {
     local title="$2"
     local conv_url_base="$3"
     local issue_lock="${lock_dir}/issue-${num}.lock"
-    local prompt
-    prompt="$(build_issue_prompt "$num" "$title" "$conv_url_base")"
 
     exec 9>&-
     exec 8>"$issue_lock"
@@ -424,11 +560,22 @@ run_issue_worker() {
         return 0
     fi
 
-    log "issue #${num}: spawning top-level agy conversation (${title})"
+    local conv_id prompt
+    conv_id="$(resolve_issue_conversation_id "$num" || true)"
+    prompt="$(build_issue_prompt "$num" "$title" "$conv_url_base" "$conv_id")"
+
+    local -a agy_args=(--project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout")
+    if [[ -n "$conv_id" ]]; then
+        agy_args+=(--conversation "$conv_id")
+        log "issue #${num}: resuming agy conversation ${conv_id} (${title})"
+    else
+        log "issue #${num}: spawning top-level agy conversation (${title})"
+    fi
+
     local rc=0
     if (
         cd "$repo_dir"
-        "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
+        "$agy_bin" "${agy_args[@]}" -p="$prompt" </dev/null
     ); then
         log "issue #${num}: agy conversation completed (exit 0)"
     else
@@ -469,9 +616,9 @@ run_pr_feedback_worker() {
     local prev_watermark="$4"
     local target_ts="$5"
     local conv_url_base="$6"
+    local pr_body="${7:-}"
+    local ic_json="${8:-[]}"
     local pr_lock="${lock_dir}/pr-${pr_num}.lock"
-    local prompt
-    prompt="$(build_pr_feedback_prompt "$pr_num" "$title" "$head_ref" "$prev_watermark" "$target_ts" "$conv_url_base")"
 
     exec 9>&-
     exec 8>"$pr_lock"
@@ -480,11 +627,22 @@ run_pr_feedback_worker() {
         return 0
     fi
 
-    log "pr #${pr_num}: spawning top-level agy conversation for feedback through ${target_ts} (${title})"
+    local conv_id prompt
+    conv_id="$(resolve_pr_conversation_id "$pr_num" "$head_ref" "$pr_body" "$ic_json" || true)"
+    prompt="$(build_pr_feedback_prompt "$pr_num" "$title" "$head_ref" "$prev_watermark" "$target_ts" "$conv_url_base" "$conv_id")"
+
+    local -a agy_args=(--project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout")
+    if [[ -n "$conv_id" ]]; then
+        agy_args+=(--conversation "$conv_id")
+        log "pr #${pr_num}: resuming agy conversation ${conv_id} for feedback through ${target_ts} (${title})"
+    else
+        log "pr #${pr_num}: spawning top-level agy conversation for feedback through ${target_ts} (${title})"
+    fi
+
     local rc=0
     if (
         cd "$repo_dir"
-        "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
+        "$agy_bin" "${agy_args[@]}" -p="$prompt" </dev/null
     ); then
         log "pr #${pr_num}: agy conversation completed (exit 0)"
     else
@@ -524,9 +682,9 @@ run_pr_conflict_worker() {
     local base_sha="$5"
     local head_sha="$6"
     local conv_url_base="$7"
+    local pr_body="${8:-}"
+    local ic_json="${9:-[]}"
     local pr_lock="${lock_dir}/pr-${pr_num}.lock"
-    local prompt
-    prompt="$(build_pr_conflict_prompt "$pr_num" "$title" "$head_ref" "$base_ref" "$base_sha" "$head_sha" "$conv_url_base")"
 
     exec 9>&-
     exec 8>"$pr_lock"
@@ -535,11 +693,22 @@ run_pr_conflict_worker() {
         return 0
     fi
 
-    log "pr #${pr_num}: spawning top-level agy conversation to resolve conflicts against ${base_ref}@${base_sha:0:8} (${title})"
+    local conv_id prompt
+    conv_id="$(resolve_pr_conversation_id "$pr_num" "$head_ref" "$pr_body" "$ic_json" || true)"
+    prompt="$(build_pr_conflict_prompt "$pr_num" "$title" "$head_ref" "$base_ref" "$base_sha" "$head_sha" "$conv_url_base" "$conv_id")"
+
+    local -a agy_args=(--project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout")
+    if [[ -n "$conv_id" ]]; then
+        agy_args+=(--conversation "$conv_id")
+        log "pr #${pr_num}: resuming agy conversation ${conv_id} to resolve conflicts against ${base_ref}@${base_sha:0:8} (${title})"
+    else
+        log "pr #${pr_num}: spawning top-level agy conversation to resolve conflicts against ${base_ref}@${base_sha:0:8} (${title})"
+    fi
+
     local rc=0
     if (
         cd "$repo_dir"
-        "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
+        "$agy_bin" "${agy_args[@]}" -p="$prompt" </dev/null
     ); then
         log "pr #${pr_num}: conflict-resolution agy conversation completed (exit 0)"
     else
@@ -707,11 +876,12 @@ run_cycle() {
                 continue
             fi
 
-            local ic_json
+            local ic_json pr_body
             if ! ic_json="$(fetch_paginated_json "repos/${repo}/issues/${pr_num}/comments")"; then
                 log "pr #${pr_num}: failed to fetch issue comments; skipping"
                 continue
             fi
+            pr_body="$(jq -r --argjson n "$pr_num" '.[] | select(.number == $n) | .body // ""' <<<"$prs_json")"
 
             if (( check_pr_feedback == 1 )); then
                 local rc_json rv_json analysis watermark unaddressed_count latest_human_ts latest_epoch age_seconds
@@ -743,7 +913,7 @@ run_cycle() {
                         return 0
                     fi
 
-                    run_pr_feedback_worker "$pr_num" "$pr_title" "$head_ref" "$watermark" "$latest_human_ts" "$conv_url_base" &
+                    run_pr_feedback_worker "$pr_num" "$pr_title" "$head_ref" "$watermark" "$latest_human_ts" "$conv_url_base" "$pr_body" "$ic_json" &
                     worker_pids+=("$!")
                     dispatched=$((dispatched + 1))
                     log "pr #${pr_num}: dispatched for ${unaddressed_count} comment(s) through ${latest_human_ts} (${dispatched}/${slots} slots used)"
@@ -805,7 +975,7 @@ run_cycle() {
                     fi
 
                     head_sha="$(jq -r '.head_sha' <<<"$conflict_analysis")"
-                    run_pr_conflict_worker "$pr_num" "$pr_title" "$head_ref" "$base_ref" "$base_tip_sha" "$head_sha" "$conv_url_base" &
+                    run_pr_conflict_worker "$pr_num" "$pr_title" "$head_ref" "$base_ref" "$base_tip_sha" "$head_sha" "$conv_url_base" "$pr_body" "$ic_json" &
                     worker_pids+=("$!")
                     dispatched=$((dispatched + 1))
                     log "pr #${pr_num}: dispatched conflict resolution against ${base_ref}@${base_tip_sha:0:8} (head=${head_sha:0:8}, ${dispatched}/${slots} slots used)"
