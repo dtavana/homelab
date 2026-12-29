@@ -123,9 +123,10 @@ The Antigravity CLI (`agy`) is installed persistently at
 container image. On startup, the entrypoint bootstraps `agy` if it is missing
 and preserves updates across pod restarts and base-image rebuilds.
 
-Container processes (`sshd`, `agy`, and `agy-updater`) are managed by
-`supervisord` with the control socket owned by `root:dev`, so user `dev` can
-inspect logs, restart the daemon, or trigger updates without `sudo`:
+Container processes (`sshd`, `agy`, `agy-updater`, `haki-sync`, and
+`issue-teamwork`) are managed by `supervisord` with the control socket owned by
+`root:dev`, so user `dev` can inspect logs, restart the daemon, or trigger
+updates without `sudo`:
 
 ```sh
 supervisorctl status
@@ -166,6 +167,32 @@ pod if `haki` is not yet cloned:
 gh auth login && gh auth setup-git
 jj git clone https://github.com/dtavana/haki.git ~/src/haki
 ```
+
+### Autonomous Issue Teamwork
+
+`supervisord` also runs `issue-teamwork` (`/usr/local/bin/devpod-issue-teamwork`)
+on startup (after a short delay) and every `ISSUE_TEAMWORK_INTERVAL_SECONDS`
+(default `1800`, 30 minutes). It performs a zero-token `gh` pre-check directly
+and, when `agent-ready` issues exist and `in-progress` capacity is free, reads
+`${HAKI_DIR}/skills/issue-teamwork/SKILL.md` to dispatch a fresh `agy`
+conversation — so prompt/skill updates synced by `haki-sync` take effect
+automatically without rebuilding the devpod image:
+
+```sh
+supervisorctl status issue-teamwork
+supervisorctl tail -f issue-teamwork
+supervisorctl restart issue-teamwork
+```
+
+Controlled by environment variables in `apps/homelab/devpod/values.yaml`:
+
+- `ISSUE_TEAMWORK_ENABLED` (default `"true"`): enable or disable the polling loop.
+- `ISSUE_TEAMWORK_INTERVAL_SECONDS` (default `"1800"`): seconds between polls.
+- `ISSUE_TEAMWORK_STARTUP_DELAY_SECONDS` (default `"30"`): initial boot delay.
+- `ISSUE_TEAMWORK_REPO`: target GitHub repository (`dtavana/3d-print-queue`).
+- `ISSUE_TEAMWORK_REPO_DIR`: local checkout path (`/home/dev/src/3d-print-queue`).
+- `ISSUE_TEAMWORK_PROJECT_ID`: Antigravity project ID for spawned conversations.
+- `ISSUE_TEAMWORK_MAX_CONCURRENCY` (default `"2"`): max parallel `in-progress` issues.
 
 ## Kubernetes access
 
