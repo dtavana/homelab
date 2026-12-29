@@ -65,7 +65,7 @@ cleanup() {
 trap cleanup TERM INT
 
 sleep_interruptible() {
-    sleep "$1" &
+    sleep "$1" 9>&- &
     child_pid=$!
     wait "$child_pid"
     child_pid=""
@@ -166,6 +166,7 @@ run_issue_worker() {
     local prompt
     prompt="$(build_issue_prompt "$num" "$title" "$conv_url_base")"
 
+    exec 9>&-
     exec 8>"$issue_lock"
     if ! flock -n 8; then
         log "issue #${num}: skipped (lock held by active worker)"
@@ -175,7 +176,7 @@ run_issue_worker() {
     log "issue #${num}: spawning top-level agy conversation (${title})"
     if (
         cd "$repo_dir"
-        "$agy_bin" -p --server --project "$project_id" --mode auto --print-timeout "$print_timeout" "$prompt" </dev/null
+        "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
     ); then
         log "issue #${num}: agy conversation completed successfully"
     else
