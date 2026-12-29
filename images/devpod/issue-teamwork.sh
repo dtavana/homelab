@@ -20,6 +20,9 @@ skill_path="${ISSUE_TEAMWORK_SKILL_PATH:-${haki_dir}/skills/issue-teamwork/SKILL
 pr_feedback_enabled="${ISSUE_TEAMWORK_PR_FEEDBACK_ENABLED:-true}"
 pr_debounce_seconds="${ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS:-45}"
 pr_feedback_prompt_path="${ISSUE_TEAMWORK_PR_FEEDBACK_PROMPT_PATH:-${haki_dir}/skills/issue-teamwork/pr-feedback-prompt.md}"
+pr_conflict_resolve_enabled="${ISSUE_TEAMWORK_PR_CONFLICT_RESOLVE_ENABLED:-true}"
+pr_conflict_debounce_seconds="${ISSUE_TEAMWORK_PR_CONFLICT_DEBOUNCE_SECONDS:-60}"
+pr_rebase_prompt_path="${ISSUE_TEAMWORK_PR_REBASE_PROMPT_PATH:-${haki_dir}/skills/issue-teamwork/pr-rebase-prompt.md}"
 gh_bin="${GH_BIN:-/usr/local/bin/gh}"
 agy_bin="${AGY_BIN:-${HOME}/.local/bin/agy}"
 lock_file="${ISSUE_TEAMWORK_LOCK_FILE:-/tmp/issue-teamwork-daemon.lock}"
@@ -39,6 +42,7 @@ def trimmed_body:
 def is_agent_body:
     contains("<!-- agent:issue-teamwork")
     or startswith("Starting work on #")
+    or startswith("Resolving merge conflicts")
     or startswith("Automated run exited unexpectedly")
     or startswith("Automated run ended")
     or contains("[Open conversation in Antigravity](https://antigravity.google.com/");
@@ -167,6 +171,54 @@ analyze_pr_feedback() {
             latest_human_ts: (\$unaddressed | map(.ts) | if length > 0 then max else \"\" end)
           }
     "
+}
+
+# Pure helper: evaluate a GitHub REST PR detail object, issue comments array,
+# and live base-branch tip SHA, emitting:
+#   {"state":"conflict|clean|unknown|already_attempted|not_eligible","base_ref":"...","base_sha":"...","head_sha":"...","attempted_key":"<base_sha>:<head_sha>"}
+analyze_pr_conflict() {
+    local pr_detail_json="${1:-}"
+    local issue_comments_json="${2:-}"
+    local base_tip_sha="${3:-}"
+    [[ -n "$pr_detail_json" ]] || pr_detail_json='{}'
+    [[ -n "$issue_comments_json" ]] || issue_comments_json='[]'
+    printf '%s\n%s\n' "$pr_detail_json" "$issue_comments_json" | jq -s -c --arg base_tip_sha "$base_tip_sha" '
+        (if (.[0] | type) == "object" then .[0] else {} end) as $pr
+        | (if (.[1] | type) == "array" then .[1] else [] end) as $comments
+        | ($pr.base.ref // "") as $base_ref
+        | ($pr.head.sha // "") as $head_sha
+        | ($base_tip_sha + ":" + $head_sha) as $key
+        | ("<!-- agent:issue-teamwork:rebased-onto=" + $key + " -->") as $ok_marker
+        | ("<!-- agent:issue-teamwork:failed-rebase=" + $key + " -->") as $fail_marker
+        | (if (($pr.head | type) == "object") and ($pr.head | has("repo")) and ($pr.head.repo == null) then true else false end) as $deleted_fork
+        | (if ((($pr.head.repo.full_name // "") != "") and (($pr.base.repo.full_name // "") != "") and ($pr.head.repo.full_name != $pr.base.repo.full_name)) then true else false end) as $cross_repo_fork
+        | (if ($pr.state // "") != "open"
+              or ($pr.draft // false) == true
+              or $head_sha == ""
+              or $base_ref == ""
+              or $base_tip_sha == ""
+              or $deleted_fork
+              or $cross_repo_fork
+           then "not_eligible"
+           elif $pr.mergeable == null or ($pr.mergeable_state // "") == "unknown"
+           then "unknown"
+           elif $pr.mergeable == false and ($pr.mergeable_state // "") == "dirty"
+           then (
+             if any($comments[]?; ((.body // "") | (contains($ok_marker) or contains($fail_marker))))
+             then "already_attempted"
+             else "conflict"
+             end
+           )
+           else "clean"
+           end) as $state
+        | {
+            state: $state,
+            base_ref: $base_ref,
+            base_sha: $base_tip_sha,
+            head_sha: $head_sha,
+            attempted_key: $key
+          }
+    '
 }
 
 # Pure helper: return the created_at timestamp of the latest non-empty comment
@@ -318,6 +370,45 @@ Required steps:
 EOF
 }
 
+build_pr_conflict_prompt() {
+    local pr_num="$1"
+    local title="$2"
+    local head_ref="$3"
+    local base_ref="$4"
+    local base_sha="$5"
+    local head_sha="$6"
+    local conv_url_base="$7"
+    local link_instructions
+    if [[ -n "$conv_url_base" ]]; then
+        link_instructions="Format every conversation link as: [Open conversation in Antigravity](${conv_url_base}\$ANTIGRAVITY_CONVERSATION_ID) (never bare conversation://)."
+    else
+        link_instructions="Format every conversation link as: [Open Antigravity](https://antigravity.google.com) (\`\$ANTIGRAVITY_CONVERSATION_ID\`) (never bare conversation://)."
+    fi
+
+    cat <<EOF
+You are running in **PR conflict-resolution mode** following ${pr_rebase_prompt_path} and ${skill_path} (plus sibling templates implementer-prompt.md, visual-qa-prompt.md, verifier-prompt.md) for pull request #${pr_num} (branch \`${head_ref}\`, base \`${base_ref}\`) in ${repo} at ${repo_dir}.
+
+PR title: ${title}
+Base ref: ${base_ref}
+Base tip SHA: ${base_sha}
+Pre-rebase head SHA: ${head_sha}
+Scratch directory: /tmp/issue-teamwork/pr-${pr_num}/
+gh binary: ${gh_bin}
+
+Required steps:
+1. Immediately rename this top-level conversation via ConversationService/UpdateConversation to:
+   - title: "PR #${pr_num}: resolve merge conflicts (${title})"
+   - tags: ["issue-teamwork", "pr-conflict"]
+2. ${link_instructions}
+3. Post a brief "Resolving merge conflicts" PR comment with the clickable Antigravity link ending with \`<!-- agent:issue-teamwork -->\` (do NOT emit \`rebased-onto\` or \`failed-rebase\` yet).
+4. Fetch PR details (and linked issue intent if referenced), create isolated \`jj\` workspace \`pr-${pr_num}-ws\` at \`/tmp/issue-teamwork/pr-${pr_num}/ws\` (checking \`jj --no-pager bookmark list --tracked ${head_ref}\` and tracking \`${head_ref}@origin\` if untracked), rebase \`${base_ref}@origin..@\` onto \`${base_ref}@origin\` with \`-o\` (never \`-A\`), resolve conflicts oldest-first preserving both \`${base_ref}\` and PR intent, run applicable quality gates (and Stage 3 Visual QA if UI files conflicted or were affected), verify with Stage 4 Verifier (\`pro\`), push \`${head_ref}\` (after \`--dry-run\`), and watch CI.
+5. Post one final top-level PR summary comment with the clickable Antigravity link and ending on its own last line with:
+   \`<!-- agent:issue-teamwork:rebased-onto=${base_sha}:${head_sha} -->\`
+   (Or, if genuinely blocked on a product decision, unexpected immutability, or failed verification after 3 rounds, end with \`<!-- agent:issue-teamwork:failed-rebase=${base_sha}:${head_sha} -->\`.)
+6. Forget \`pr-${pr_num}-ws\`, remove \`/tmp/issue-teamwork/pr-${pr_num}/\`, and never touch ${repo_dir}'s primary active working copy (@).
+EOF
+}
+
 run_issue_worker() {
     local num="$1"
     local title="$2"
@@ -425,6 +516,61 @@ ${fallback_link}
     fi
 }
 
+run_pr_conflict_worker() {
+    local pr_num="$1"
+    local title="$2"
+    local head_ref="$3"
+    local base_ref="$4"
+    local base_sha="$5"
+    local head_sha="$6"
+    local conv_url_base="$7"
+    local pr_lock="${lock_dir}/pr-${pr_num}.lock"
+    local prompt
+    prompt="$(build_pr_conflict_prompt "$pr_num" "$title" "$head_ref" "$base_ref" "$base_sha" "$head_sha" "$conv_url_base")"
+
+    exec 9>&-
+    exec 8>"$pr_lock"
+    if ! flock -n 8; then
+        log "pr #${pr_num}: skipped conflict resolution (lock held by active worker)"
+        return 0
+    fi
+
+    log "pr #${pr_num}: spawning top-level agy conversation to resolve conflicts against ${base_ref}@${base_sha:0:8} (${title})"
+    local rc=0
+    if (
+        cd "$repo_dir"
+        "$agy_bin" --project "$project_id" --dangerously-skip-permissions --print-timeout "$print_timeout" -p="$prompt" </dev/null
+    ); then
+        log "pr #${pr_num}: conflict-resolution agy conversation completed (exit 0)"
+    else
+        rc=$?
+        log "pr #${pr_num}: conflict-resolution agy conversation exited with status ${rc}"
+    fi
+
+    cleanup_worker_orphans "/tmp/issue-teamwork/pr-${pr_num}/"
+
+    # Unconditional watermark safety net: if the worker crashed, timed out
+    # (exit 0), or omitted both rebased-onto and failed-rebase markers, record
+    # failed-rebase so the daemon does not loop infinitely on the same SHAs.
+    local comments_json ok_marker="<!-- agent:issue-teamwork:rebased-onto=${base_sha}:${head_sha} -->" fail_marker="<!-- agent:issue-teamwork:failed-rebase=${base_sha}:${head_sha} -->"
+    comments_json="$(fetch_paginated_json "repos/${repo}/issues/${pr_num}/comments" || echo '[]')"
+    if ! jq -e --arg ok "$ok_marker" --arg fail "$fail_marker" 'any(.[]; (.body // "") | (contains($ok) or contains($fail)))' >/dev/null <<<"$comments_json"; then
+        local fallback_link="[Open Antigravity](https://antigravity.google.com)"
+        local body
+        if (( rc == 0 )); then
+            body="Automated merge-conflict resolution run ended (likely hit \`--print-timeout ${print_timeout}\` or exited before completing rebase onto \`${base_ref}@${base_sha:0:8}\`). Push a new commit or post a comment to retry."
+        else
+            body="Automated merge-conflict resolution run exited unexpectedly (status \`${rc}\`) before completing rebase onto \`${base_ref}@${base_sha:0:8}\`. Push a new commit or post a comment to retry."
+        fi
+        log "pr #${pr_num}: missing rebased-onto/failed-rebase marker for ${base_sha:0:8}:${head_sha:0:8}; posting failed-rebase fallback"
+        "$gh_bin" pr comment "$pr_num" -R "$repo" --body "${body}
+
+${fallback_link}
+
+${fail_marker}" >/dev/null 2>&1 || true
+    fi
+}
+
 run_cycle() {
     reap_workers
 
@@ -438,7 +584,7 @@ run_cycle() {
     fi
 
     local prs_json
-    if ! prs_json="$("$gh_bin" pr list -R "$repo" --state open --limit 50 --json number,title,body,headRefName,isDraft,labels 2>&1)"; then
+    if ! prs_json="$("$gh_bin" pr list -R "$repo" --state open --limit 50 --json number,title,body,headRefName,baseRefName,isDraft,labels 2>&1)"; then
         log "error querying open PRs for ${repo}: ${prs_json}"
         return 1
     fi
@@ -535,10 +681,21 @@ run_cycle() {
     done < <(jq -r 'sort_by(.number)[] | [.number, ((.labels | map(.name) | index("in-progress")) != null | tostring), ((.labels | map(.name) | index("needs-clarification")) != null | tostring), (.title | gsub("[\t\r\n]+"; " "))] | @tsv' <<<"$ready_json")
 
     local pr_candidates=0
-    if [[ "$pr_feedback_enabled" == "true" ]] && [[ -f "$pr_feedback_prompt_path" ]] && (( dispatched < slots )); then
+    local check_pr_feedback=0
+    local check_pr_conflicts=0
+    if [[ "$pr_feedback_enabled" == "true" ]] && [[ -f "$pr_feedback_prompt_path" ]]; then
+        check_pr_feedback=1
+    fi
+    if [[ "$pr_conflict_resolve_enabled" == "true" ]] && [[ -f "$pr_rebase_prompt_path" ]]; then
+        check_pr_conflicts=1
+    fi
+
+    if (( (check_pr_feedback == 1 || check_pr_conflicts == 1) && dispatched < slots )); then
         local now_epoch
         now_epoch="$(date -u +%s)"
-        while IFS=$'\t' read -r pr_num head_ref pr_title; do
+        local -A base_tip_sha_cache=()
+        local -A base_tip_date_cache=()
+        while IFS=$'\t' read -r pr_num head_ref base_ref pr_title; do
             [[ -z "$pr_num" ]] && continue
             if (( dispatched >= slots )); then
                 break
@@ -550,49 +707,116 @@ run_cycle() {
                 continue
             fi
 
-            local ic_json rc_json rv_json analysis watermark unaddressed_count latest_human_ts latest_epoch age_seconds
+            local ic_json
             if ! ic_json="$(fetch_paginated_json "repos/${repo}/issues/${pr_num}/comments")"; then
                 log "pr #${pr_num}: failed to fetch issue comments; skipping"
                 continue
             fi
-            if ! rc_json="$(fetch_paginated_json "repos/${repo}/pulls/${pr_num}/comments")"; then
-                log "pr #${pr_num}: failed to fetch review comments; skipping"
-                continue
-            fi
-            if ! rv_json="$(fetch_paginated_json "repos/${repo}/pulls/${pr_num}/reviews")"; then
-                log "pr #${pr_num}: failed to fetch reviews; skipping"
-                continue
+
+            if (( check_pr_feedback == 1 )); then
+                local rc_json rv_json analysis watermark unaddressed_count latest_human_ts latest_epoch age_seconds
+                if ! rc_json="$(fetch_paginated_json "repos/${repo}/pulls/${pr_num}/comments")"; then
+                    log "pr #${pr_num}: failed to fetch review comments; skipping"
+                    continue
+                fi
+                if ! rv_json="$(fetch_paginated_json "repos/${repo}/pulls/${pr_num}/reviews")"; then
+                    log "pr #${pr_num}: failed to fetch reviews; skipping"
+                    continue
+                fi
+
+                analysis="$(analyze_pr_feedback "$ic_json" "$rc_json" "$rv_json")"
+                unaddressed_count="$(jq -r '.unaddressed_count' <<<"$analysis")"
+                if (( unaddressed_count > 0 )); then
+                    watermark="$(jq -r '.watermark' <<<"$analysis")"
+                    latest_human_ts="$(jq -r '.latest_human_ts' <<<"$analysis")"
+                    if ! latest_epoch="$(date -u -d "$latest_human_ts" +%s 2>/dev/null)"; then
+                        log "pr #${pr_num}: unable to parse latest feedback timestamp ${latest_human_ts}; skipping"
+                        continue
+                    fi
+                    age_seconds=$(( now_epoch - latest_epoch ))
+                    if (( age_seconds < 10#$pr_debounce_seconds )); then
+                        log "pr #${pr_num}: ${unaddressed_count} new comment(s) debouncing (${age_seconds}s/${pr_debounce_seconds}s)"
+                        continue
+                    fi
+
+                    if ! ensure_agy_ready; then
+                        return 0
+                    fi
+
+                    run_pr_feedback_worker "$pr_num" "$pr_title" "$head_ref" "$watermark" "$latest_human_ts" "$conv_url_base" &
+                    worker_pids+=("$!")
+                    dispatched=$((dispatched + 1))
+                    log "pr #${pr_num}: dispatched for ${unaddressed_count} comment(s) through ${latest_human_ts} (${dispatched}/${slots} slots used)"
+                    continue
+                fi
             fi
 
-            analysis="$(analyze_pr_feedback "$ic_json" "$rc_json" "$rv_json")"
-            unaddressed_count="$(jq -r '.unaddressed_count' <<<"$analysis")"
-            if [[ "$unaddressed_count" -eq 0 ]]; then
-                continue
-            fi
-            watermark="$(jq -r '.watermark' <<<"$analysis")"
-            latest_human_ts="$(jq -r '.latest_human_ts' <<<"$analysis")"
-            if ! latest_epoch="$(date -u -d "$latest_human_ts" +%s 2>/dev/null)"; then
-                log "pr #${pr_num}: unable to parse latest feedback timestamp ${latest_human_ts}; skipping"
-                continue
-            fi
-            age_seconds=$(( now_epoch - latest_epoch ))
-            if (( age_seconds < 10#$pr_debounce_seconds )); then
-                log "pr #${pr_num}: ${unaddressed_count} new comment(s) debouncing (${age_seconds}s/${pr_debounce_seconds}s)"
-                continue
-            fi
+            if (( check_pr_conflicts == 1 )); then
+                local base_tip_sha="${base_tip_sha_cache[$base_ref]:-}"
+                local base_tip_date="${base_tip_date_cache[$base_ref]:-}"
+                if [[ -z "$base_tip_sha" ]]; then
+                    local base_commit_info
+                    if base_commit_info="$("$gh_bin" api "repos/${repo}/commits/${base_ref}" --jq '[(.sha // ""), (.commit.committer.date // .commit.author.date // "")] | @tsv' 2>/dev/null)"; then
+                        IFS=$'\t' read -r base_tip_sha base_tip_date <<<"$base_commit_info"
+                    fi
+                    if [[ -z "$base_tip_sha" ]]; then
+                        base_tip_sha_cache["$base_ref"]="__ERR__"
+                        base_tip_date_cache["$base_ref"]=""
+                        log "pr #${pr_num}: failed to resolve live tip SHA for base branch ${base_ref}; skipping conflict check"
+                        continue
+                    fi
+                    base_tip_sha_cache["$base_ref"]="$base_tip_sha"
+                    base_tip_date_cache["$base_ref"]="$base_tip_date"
+                elif [[ "$base_tip_sha" == "__ERR__" ]]; then
+                    continue
+                fi
 
-            if ! ensure_agy_ready; then
-                return 0
-            fi
+                local pr_detail_json conflict_analysis conflict_state head_sha
+                pr_detail_json="$("$gh_bin" api "repos/${repo}/pulls/${pr_num}" 2>/dev/null || true)"
+                if [[ -z "$pr_detail_json" ]]; then
+                    log "pr #${pr_num}: failed to fetch PR detail for conflict check; skipping"
+                    continue
+                fi
+                conflict_analysis="$(analyze_pr_conflict "$pr_detail_json" "$ic_json" "$base_tip_sha")"
+                conflict_state="$(jq -r '.state' <<<"$conflict_analysis")"
+                if [[ "$conflict_state" == "unknown" ]]; then
+                    sleep_interruptible 2
+                    pr_detail_json="$("$gh_bin" api "repos/${repo}/pulls/${pr_num}" 2>/dev/null || true)"
+                    if [[ -n "$pr_detail_json" ]]; then
+                        conflict_analysis="$(analyze_pr_conflict "$pr_detail_json" "$ic_json" "$base_tip_sha")"
+                        conflict_state="$(jq -r '.state' <<<"$conflict_analysis")"
+                    fi
+                fi
 
-            run_pr_feedback_worker "$pr_num" "$pr_title" "$head_ref" "$watermark" "$latest_human_ts" "$conv_url_base" &
-            worker_pids+=("$!")
-            dispatched=$((dispatched + 1))
-            log "pr #${pr_num}: dispatched for ${unaddressed_count} comment(s) through ${latest_human_ts} (${dispatched}/${slots} slots used)"
+                if [[ "$conflict_state" == "conflict" ]]; then
+                    if [[ -n "$base_tip_date" ]]; then
+                        local base_epoch base_age
+                        if base_epoch="$(date -u -d "$base_tip_date" +%s 2>/dev/null)"; then
+                            base_age=$(( now_epoch - base_epoch ))
+                            if (( base_age > -300 && base_age < 10#$pr_conflict_debounce_seconds )); then
+                                log "pr #${pr_num}: conflict against ${base_ref}@${base_tip_sha:0:8} debouncing (${base_age}s/${pr_conflict_debounce_seconds}s)"
+                                continue
+                            fi
+                        fi
+                    fi
+
+                    if ! ensure_agy_ready; then
+                        return 0
+                    fi
+
+                    head_sha="$(jq -r '.head_sha' <<<"$conflict_analysis")"
+                    run_pr_conflict_worker "$pr_num" "$pr_title" "$head_ref" "$base_ref" "$base_tip_sha" "$head_sha" "$conv_url_base" &
+                    worker_pids+=("$!")
+                    dispatched=$((dispatched + 1))
+                    log "pr #${pr_num}: dispatched conflict resolution against ${base_ref}@${base_tip_sha:0:8} (head=${head_sha:0:8}, ${dispatched}/${slots} slots used)"
+                elif [[ "$conflict_state" == "unknown" ]]; then
+                    log "pr #${pr_num}: mergeability still unknown; will recheck next cycle"
+                fi
+            fi
         done < <(jq -r '
-            map(select((.isDraft | not) and (((.headRefName // "") | startswith("issue-")) or ((.labels // [] | map(.name) | index("agent-iterate")) != null))))
+            map(select((.isDraft | not) and ((.headRefName // "") != "") and ((.baseRefName // "") != "") and (((.headRefName // "") | startswith("issue-")) or ((.labels // [] | map(.name) | index("agent-iterate")) != null))))
             | sort_by(.number)[]
-            | [.number, (.headRefName // ""), (.title | gsub("[\t\r\n]+"; " "))]
+            | [.number, (.headRefName // ""), (.baseRefName // ""), (.title | gsub("[\t\r\n]+"; " "))]
             | @tsv
         ' <<<"$prs_json")
     fi
@@ -620,6 +844,11 @@ main() {
 
     if ! [[ "$pr_debounce_seconds" =~ ^[0-9]+$ ]]; then
         echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_PR_DEBOUNCE_SECONDS=${pr_debounce_seconds}; expected integer >= 0" >&2
+        exit 1
+    fi
+
+    if ! [[ "$pr_conflict_debounce_seconds" =~ ^[0-9]+$ ]]; then
+        echo "$(date -Iseconds) Invalid ISSUE_TEAMWORK_PR_CONFLICT_DEBOUNCE_SECONDS=${pr_conflict_debounce_seconds}; expected integer >= 0" >&2
         exit 1
     fi
 
@@ -655,7 +884,7 @@ main() {
         sleep_interruptible "$startup_delay_seconds"
     fi
 
-    log "starting issue-teamwork for ${repo} (interval=${interval_seconds}s, max_concurrency=${max_concurrency}, pr_feedback=${pr_feedback_enabled}, debounce=${pr_debounce_seconds}s)"
+    log "starting issue-teamwork for ${repo} (interval=${interval_seconds}s, max_concurrency=${max_concurrency}, pr_feedback=${pr_feedback_enabled}, debounce=${pr_debounce_seconds}s, pr_conflict_resolve=${pr_conflict_resolve_enabled}, conflict_debounce=${pr_conflict_debounce_seconds}s)"
     while true; do
         run_cycle || log "cycle failed; continuing after sleep"
         log "next issue-teamwork poll in ${interval_seconds}s"
