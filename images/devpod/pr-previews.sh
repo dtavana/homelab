@@ -271,6 +271,8 @@ spec:
               value: /tmp/data
             - name: SIGNING_SECRET
               value: preview-ephemeral-signing-secret-pr-${pr_num}
+            - name: DEMO_MODE
+              value: "true"
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532
